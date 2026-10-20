@@ -157,7 +157,6 @@ export class WebSocketService {
       } else if (!wsUrl.includes('from=watch')) {
         wsUrl += (wsUrl.includes('?') ? '&' : '?') + 'from=watch';
       }
-      wsUrl += `&authorization=${encodeURIComponent('Bearer ' + tokenResponse.token)}`;
       wsUrl += `&device-id=${encodeURIComponent(this.deviceId)}`;
       wsUrl += `&assistant-id=${encodeURIComponent(this.assistantId)}`;
 
@@ -165,7 +164,10 @@ export class WebSocketService {
 
       this.ws = webSocket.createWebSocket();
       this.setupWebSocketListeners();
-      await this.ws.connect(wsUrl);
+      const wsOptions: webSocket.WebSocketRequestOptions = {
+        header: { 'Authorization': 'Bearer ' + tokenResponse.token } as Record<string, string>
+      };
+      await this.ws.connect(wsUrl, wsOptions);
 
       hilog.info(DOMAIN, TAG, 'WebSocket connect initiated, waiting for open event...');
 
