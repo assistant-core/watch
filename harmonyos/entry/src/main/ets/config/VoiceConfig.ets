@@ -4,7 +4,7 @@
  *
  * ArkTS requires explicit class/interface types for all object literals.
  */
-import { AudioParams } from '../models/VoiceModels';
+import { HelloAudioParams } from '../models/VoiceModels';
 
 /** Audio capture/playback parameters. */
 export class AudioConfig {
@@ -13,6 +13,8 @@ export class AudioConfig {
   static readonly FRAME_DURATION_MS: number = 60;
   static readonly FRAME_SAMPLES: number = 960;
   static readonly FORMAT: string = 'pcm';
+  /** No Opus decoder on the watch, so the server sends raw PCM16. */
+  static readonly OUTPUT_FORMAT: string = 'pcm';
   static readonly BITS_PER_SAMPLE: number = 16;
 }
 
@@ -44,13 +46,17 @@ export class AuthConfig {
   }
 }
 
+/** Watch contract version (assistant-server docs/voice/watch.md, protocol/CONTRACT.md). */
+export const CONTRACT_VERSION: number = 1;
+
 /** Build default audio_params for the WebSocket hello message. */
-export function getDefaultAudioParams(): AudioParams {
-  const params: AudioParams = {
+export function getDefaultAudioParams(): HelloAudioParams {
+  const params: HelloAudioParams = {
     format: AudioConfig.FORMAT,
     sample_rate: AudioConfig.SAMPLE_RATE,
     channels: AudioConfig.CHANNELS,
     frame_duration: AudioConfig.FRAME_DURATION_MS,
+    output_format: AudioConfig.OUTPUT_FORMAT,
   };
   return params;
 }

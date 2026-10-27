@@ -30,8 +30,18 @@ export interface AudioParams {
   frame_duration: number;
 }
 
+/** audio_params in our hello: what we send, plus the format we want back. */
+export interface HelloAudioParams {
+  format: string;
+  sample_rate: number;
+  channels: number;
+  frame_duration: number;
+  output_format: string;
+}
+
 export interface Features {
   mcp: boolean;
+  contract: number;
 }
 
 // ── Client → Server messages ─────────────────────────────────
@@ -39,7 +49,7 @@ export interface Features {
 /** Hello handshake sent after WebSocket open. */
 export interface HelloMessage {
   type: string;
-  audio_params: AudioParams;
+  audio_params: HelloAudioParams;
   features: Features;
 }
 

@@ -20,7 +20,7 @@ import { WebSocketService, WebSocketCallbacks } from '../services/WebSocketServi
 import { AudioService } from '../services/AudioService';
 import { TokenStorage } from '../services/TokenStorage';
 import { PairingService } from '../services/PairingService';
-import { VoiceState, VoiceListenMode } from '../models/VoiceModels';
+import { AudioParams, VoiceState, VoiceListenMode } from '../models/VoiceModels';
 import { AuthConfig } from '../config/VoiceConfig';
 
 const TAG = 'VoicePage';
@@ -86,6 +86,11 @@ struct VoicePage {
     const callbacks: WebSocketCallbacks = {
       onStateChange: (state: VoiceState) => {
         this.voiceState = state;
+        // The renderer runs for the whole session; free it once that ends.
+        if (state === VoiceState.DISCONNECTED || state === VoiceState.ERROR ||
+          state === VoiceState.CONNECTING) {
+          this.audioService.releaseRenderer();
+        }
       },
       onSessionId: (sessionId: string) => {
         this.sessionId = sessionId;
@@ -106,9 +111,10 @@ struct VoicePage {
         this.errorMessage = message;
       },
       onAudioData: (data: ArrayBuffer) => {
-        // Phase 2: Decode OPUS and play through AudioRenderer
-        // For now, just log receipt
-        hilog.debug(DOMAIN, TAG, 'Received audio data: %{public}d bytes', data.byteLength);
+        this.audioService.playAudioData(data);
+      },
+      onAudioParams: (params: AudioParams) => {
+        this.audioService.setPlaybackRate(params.sample_rate);
       },
     };
     this.wsService.setCallbacks(callbacks);
