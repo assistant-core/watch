@@ -8,8 +8,8 @@ import { webSocket } from '@kit.NetworkKit';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router } from '@kit.ArkUI';
-import { getDefaultAudioParams, ServerConfig, AuthConfig } from '../config/VoiceConfig';
-import { TokenManager } from './TokenManager';
+import { getDefaultAudioParams, ServerConfig } from '../config/VoiceConfig';
+import { PairingService } from './PairingService';
 import {
   VoiceState,
   VoiceListenMode,
@@ -57,17 +57,14 @@ export class WebSocketService {
   private isConnecting: boolean = false;
 
   // Auth credentials (set before connecting)
-  private jwtToken: string = '';
-  private userId: string = '';
-  private assistantId: string = '';
   private deviceId: string = '';
+  private deviceSecret: string = '';
+  private assistantId: string = '';
 
-  /** Configure auth credentials. Must be called before connect(). */
-  setCredentials(jwtToken: string, userId: string, assistantId: string, deviceId: string): void {
-    this.jwtToken = jwtToken;
-    this.userId = userId;
-    this.assistantId = assistantId;
+  /** Configure the device credential. Must be called before connect(). */
+  setCredentials(deviceId: string, deviceSecret: string): void {
     this.deviceId = deviceId;
+    this.deviceSecret = deviceSecret;
   }
 
   /** Register callbacks for incoming messages. */
@@ -76,22 +73,18 @@ export class WebSocketService {
   }
 
   /**
-   * Step 1: Get a voice session token from the REST API.
+   * Step 1: Get a voice session token with the device credential.
    */
   async getSessionToken(): Promise<SessionTokenResponse | null> {
     try {
       const httpRequest = http.createHttp();
-      const deviceParam = this.deviceId
-        ? `&device_id=${encodeURIComponent(this.deviceId)}`
-        : '';
-      const url = `${ServerConfig.BASE_URL}${ServerConfig.SESSION_TOKEN_PATH}?assistant_id=${encodeURIComponent(this.assistantId)}${deviceParam}`;
+      const url = `${ServerConfig.BASE_URL}${ServerConfig.SESSION_TOKEN_PATH}`;
 
       const response = await httpRequest.request(url, {
-        method: http.RequestMethod.GET,
+        method: http.RequestMethod.POST,
         header: {
-          'Authorization': `Bearer ${this.jwtToken}`,
-          'Content-Type': 'application/json',
-          'X-Assistant-ID': this.assistantId,
+          'Device-Id': this.deviceId,
+          'Device-Secret': this.deviceSecret,
         },
         connectTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
         readTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
@@ -101,17 +94,13 @@ export class WebSocketService {
 
       if (response.responseCode === 200) {
         const data = JSON.parse(response.result as string) as SessionTokenResponse;
+        this.assistantId = data.assistant_id;
         hilog.info(DOMAIN, TAG, 'Session token obtained, expires_in=%{public}d', data.expires_in);
         return data;
       } else if (response.responseCode === 401) {
-        // JWT expired — try auto-refresh and retry once
-        hilog.warn(DOMAIN, TAG, 'Session token 401 — attempting JWT refresh');
-        const refreshed = await TokenManager.doRefresh();
-        if (refreshed) {
-          this.jwtToken = AuthConfig.JWT_TOKEN;
-          return this.getSessionToken(); // retry with new token
-        }
-        // Refresh failed — TokenManager already redirects to pairing
+        // The owner removed this watch: pair again.
+        hilog.warn(DOMAIN, TAG, 'Device credential rejected — unpairing');
+        await PairingService.unpair();
         return null;
       } else {
         hilog.error(DOMAIN, TAG, 'Failed to get session token: HTTP %{public}d', response.responseCode);
@@ -148,15 +137,8 @@ export class WebSocketService {
         return false;
       }
 
-      // Build WebSocket URL with auth query params
+      // Build WebSocket URL with auth query params (the server returns from=watch)
       let wsUrl = tokenResponse.websocket_url;
-      // Server already returns from=watch when device_id was provided,
-      // but ensure it's set for backward compat
-      if (wsUrl.includes('from=web')) {
-        wsUrl = wsUrl.replace('from=web', 'from=watch');
-      } else if (!wsUrl.includes('from=watch')) {
-        wsUrl += (wsUrl.includes('?') ? '&' : '?') + 'from=watch';
-      }
       wsUrl += `&device-id=${encodeURIComponent(this.deviceId)}`;
       wsUrl += `&assistant-id=${encodeURIComponent(this.assistantId)}`;
 

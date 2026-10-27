@@ -21,7 +21,7 @@ export class ServerConfig {
   // Set via build config or discovery; fallback to localhost for local dev.
   // In production, override with actual server URL.
   static readonly BASE_URL: string = 'http://localhost:7007';
-  static readonly SESSION_TOKEN_PATH: string = '/voice/session-token';
+  static readonly SESSION_TOKEN_PATH: string = '/voice/device-session-token';
   static readonly RECONNECT_ATTEMPTS: number = 3;
   static readonly RECONNECT_DELAY_MS: number = 2000;
   static readonly CONNECTION_TIMEOUT_MS: number = 10000;
@@ -29,20 +29,18 @@ export class ServerConfig {
 
 /**
  * Authentication configuration.
- * Credentials are loaded dynamically from TokenStorage after pairing.
+ * The device credential is loaded from TokenStorage after pairing.
  * These fields serve as the in-memory cache for the current session.
  */
 export class AuthConfig {
-  static JWT_TOKEN: string = '';
-  static ASSISTANT_ID: string = '';
-  static USER_ID: string = '';
   static DEVICE_ID: string = '';
+  static DEVICE_SECRET: string = '';
+  static ASSISTANT_ID: string = '';
 
   /** Check if credentials are available. */
   static hasCredentials(): boolean {
-    return AuthConfig.JWT_TOKEN.length > 0 &&
-      AuthConfig.USER_ID.length > 0 &&
-      AuthConfig.ASSISTANT_ID.length > 0;
+    return AuthConfig.DEVICE_ID.length > 0 &&
+      AuthConfig.DEVICE_SECRET.length > 0;
   }
 }
 

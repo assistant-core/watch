@@ -31,12 +31,11 @@ harmony-os/entry/src/main/ets/
 ├── services/
 │   ├── WebSocketService.ets    # WebSocket client (protocol handler)
 │   ├── AudioService.ets        # Mic capture (PCM) + speaker playback
-│   ├── PairingService.ets      # Pairing HTTP client (init/poll/refresh)
-│   ├── TokenStorage.ets        # Persistent token/credential storage
-│   └── TokenManager.ets        # JWT lifecycle (auto-refresh before expiry)
+│   ├── PairingService.ets      # Pairing HTTP client (init/token/unpair)
+│   └── TokenStorage.ets        # Persistent device credential storage
 ├── pages/
 │   ├── Index.ets               # Main voice UI (PTT, transcript, status)
-│   └── PairingPage.ets         # Pairing code display + polling
+│   └── PairingPage.ets         # Pairing code display + token requests
 └── entryability/
     └── EntryAbility.ets        # App entry point
 ```
@@ -64,15 +63,14 @@ export const SERVER_CONFIG = {
 
 ### Pairing Flow
 
-The watch uses a **code-based pairing flow** (no hardcoded credentials):
+The watch pairs with the RFC 8628 Device Authorization Grant (no hardcoded credentials):
 
-1. First launch → watch shows a **6-character pairing code**
-2. Admin enters the code in **Admin Dashboard → Devices**
-3. Admin selects user + assistant → clicks **Bind**
-4. Watch auto-detects pairing → receives JWT tokens + device ID
-5. Tokens are persisted — subsequent launches skip pairing
+1. First launch → `POST /device/pair/init` returns a secret `device_code` and an 8-letter `user_code`, shown as `XXXX-XXXX`
+2. The owner enters the code in **Web App → Settings → Devices**; the watch is linked to them and the assistant they have open
+3. Every `interval` seconds the watch calls `POST /device/pair/token {device_code}`. It gets `400 {"error": "authorization_pending"}` until the code is entered, then `{device_id, device_secret, assistant_id}` once, and `expired_token` after that. It asks one last time when the countdown ends.
+4. The credential is persisted — subsequent launches skip pairing
 
-> The pairing reuses the same device activation flow as ESP32 devices.
+The watch never holds an account token. Each pairing creates a new device.
 
 ### Device Metadata
 
@@ -85,22 +83,16 @@ During pairing, the watch sends device info to the server:
 | `app_version` | `bundleManager.versionName` | `"1.0.2"`              |
 | `os_version`  | `deviceInfo.osFullName`     | `"HarmonyOS 5.1.0"`    |
 
-### JWT Auto-Refresh
-
-`TokenManager` handles token lifecycle automatically:
-
-- **Proactive timer** — refreshes JWT 5 minutes before expiry
-- **401 fallback** — if timer misses (app suspended), intercepts 401 on `getSessionToken()` and retries after refresh
-- **Failure handling** — if refresh token is revoked, clears credentials and redirects to pairing
-
 ### Voice Authentication
 
-Each watch authenticates WebSocket connections using its unique `device_id`:
+Each watch trades its device credential for a voice token before connecting:
 
 ```
-Watch → GET /session-token?device_id=xxx → device-aware token
-Watch → WS /voice/ws?device-id=xxx&token=yyy → authenticated connection
+Watch → POST /voice/device-session-token (Device-Id, Device-Secret) → voice token
+Watch → WS /voice/ws?from=watch&device-id=xxx&assistant-id=yyy → authenticated connection
 ```
+
+A `401` means the owner deleted the watch: the app clears its credential and returns to pairing.
 
 This supports **multiple watches per user** — each watch connects independently.
 
@@ -109,6 +101,15 @@ This supports **multiple watches per user** — each watch connects independentl
 1. Open `harmony-os/` directory in DevEco Studio
 2. Connect watch device or start emulator
 3. Click **Run** (▶)
+
+From the command line (unsigned HAP), using the tools bundled with DevEco Studio:
+
+```bash
+DEVECO=/Applications/DevEco-Studio.app/Contents
+export DEVECO_SDK_HOME=$DEVECO/sdk JAVA_HOME=$DEVECO/jbr/Contents/Home
+export PATH=$DEVECO/tools/node/bin:$JAVA_HOME/bin:$PATH
+$DEVECO/tools/hvigor/bin/hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
+```
 
 ## Protocol
 
@@ -131,8 +132,7 @@ Uses the same WebSocket protocol as `assistant-web`:
 - [x] Phase 1: WebSocket connection + PCM audio + basic UI
 - [ ] Phase 2: OPUS encode/decode (reduce bandwidth)
 - [x] Phase 3: Code-based pairing + credential persistence
-- [x] Phase 4: Device-specific voice auth (device_id in token)
-- [x] Phase 5: JWT auto-refresh (TokenManager)
+- [x] Phase 4: Device-specific voice auth (device credential, no account token)
 - [x] Phase 6: Device metadata collection during pairing
 - [ ] Phase 7: Wake word detection
 - [ ] Phase 8: IoT device control from watch

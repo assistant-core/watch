@@ -66,4 +66,5 @@ export interface SessionTokenResponse {
   token: string;
   expires_in: number;
   websocket_url: string;
+  assistant_id: string;
 }

@@ -1,14 +1,14 @@
 /**
- * PairingPage — Displays a pairing code for the watch to be paired
- * via the admin dashboard.
+ * PairingPage — Shows a code that the watch's owner enters in the web app
+ * (Settings → Devices), then picks up the device credential (RFC 8628).
  *
  * Layout (circular watch):
  *   ┌──────────────────┐
  *   │   ⌚ Pair Watch   │
  *   │                  │
- *   │    A 3 X 9 K 2   │  ← Large pairing code
+ *   │    BCDF-GHJK     │  ← Large pairing code
  *   │                  │
- *   │  Enter in Admin  │
+ *   │ Settings›Devices │
  *   │    ⏱ 4:32       │  ← Countdown
  *   │   [🔄 Retry]    │
  *   └──────────────────┘
@@ -18,12 +18,10 @@ import { router } from '@kit.ArkUI';
 import { bundleManager } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { PairingService } from '../services/PairingService';
-import { TokenStorage, AuthTokens } from '../services/TokenStorage';
+import { TokenStorage, DeviceCredential } from '../services/TokenStorage';
 
 const TAG = 'PairingPage';
 const DOMAIN = 0x0006;
-
-const POLL_INTERVAL_MS = 3000;
 
 @Entry
 @Component
@@ -34,6 +32,8 @@ struct PairingPage {
   @State isLoading: boolean = true;
   @State isExpired: boolean = false;
 
+  private deviceCode: string = '';
+  private isRequesting: boolean = false;
   private pollTimer: number = -1;
   private countdownTimer: number = -1;
 
@@ -63,9 +63,6 @@ struct PairingPage {
     this.isExpired = false;
     this.statusText = 'Getting code...';
 
-    // Load existing device_id for re-pair deduplication
-    const existingDeviceId = await TokenStorage.getDeviceId();
-
     // Collect device metadata from HarmonyOS APIs
     const board = deviceInfo.productModel || undefined;
     const alias = deviceInfo.marketName || undefined;
@@ -79,7 +76,6 @@ struct PairingPage {
     }
 
     const result = await PairingService.initPairing(
-      existingDeviceId || undefined,
       board,
       alias,
       appVersion,
@@ -92,57 +88,62 @@ struct PairingPage {
       return;
     }
 
-    this.pairingCode = result.code;
+    this.deviceCode = result.device_code;
+    this.pairingCode = result.user_code;
     this.remainingSeconds = result.expires_in;
     this.isLoading = false;
-    this.statusText = 'Enter code in Admin';
+    this.statusText = 'Settings › Devices';
 
-    // Start countdown
+    // Start countdown; ask one last time when it ends, in case the code
+    // was entered between two requests.
     this.countdownTimer = setInterval(() => {
       this.remainingSeconds -= 1;
       if (this.remainingSeconds <= 0) {
-        this.onExpired();
+        this.stopTimers();
+        this.requestToken(true);
       }
     }, 1000);
 
-    // Start polling
+    // Ask for the credential every `interval` seconds
     this.pollTimer = setInterval(() => {
-      this.pollStatus();
-    }, POLL_INTERVAL_MS);
+      this.requestToken(false);
+    }, Math.max(result.interval, 1) * 1000);
   }
 
-  private async pollStatus(): Promise<void> {
-    if (!this.pairingCode) return;
+  private async requestToken(isLast: boolean): Promise<void> {
+    // The last request goes out even if one is in flight: the server hands
+    // the credential to only one of them.
+    if (!this.deviceCode || (this.isRequesting && !isLast)) return;
 
-    const result = await PairingService.pollPairing(this.pairingCode);
-    if (!result) return;
+    this.isRequesting = true;
+    const result = await PairingService.requestToken(this.deviceCode);
+    this.isRequesting = false;
 
     if (result.status === 'paired') {
       hilog.info(DOMAIN, TAG, 'Pairing successful!');
       this.stopTimers();
+      this.deviceCode = '';
       this.statusText = 'Paired! ✓';
 
-      // Save tokens and device_id
-      const tokens: AuthTokens = {
-        accessToken: result.access_token,
-        refreshToken: result.refresh_token,
-        userId: result.user_id,
-        assistantId: result.assistant_id,
-        deviceId: result.device_id || '',
+      const credential: DeviceCredential = {
+        deviceId: result.deviceId,
+        deviceSecret: result.deviceSecret,
+        assistantId: result.assistantId,
       };
-      await TokenStorage.saveTokens(tokens);
+      await TokenStorage.save(credential);
 
       // Navigate to VoicePage after short delay
       setTimeout(() => {
         router.replaceUrl({ url: 'pages/Index' });
       }, 1000);
-    } else if (result.status === 'expired') {
+    } else if (result.status === 'expired' || isLast) {
       this.onExpired();
     }
   }
 
   private onExpired(): void {
     this.stopTimers();
+    this.deviceCode = '';
     this.isExpired = true;
     this.statusText = 'Code expired';
   }
@@ -171,10 +172,10 @@ struct PairingPage {
           .margin({ top: 20 })
       } else if (this.pairingCode) {
         Text(this.pairingCode)
-          .fontSize(32)
+          .fontSize(28)
           .fontWeight(FontWeight.Bold)
           .fontColor('#64B5F6')
-          .letterSpacing(6)
+          .letterSpacing(2)
           .margin({ top: 16 })
       }
 

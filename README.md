@@ -11,7 +11,7 @@ Watch App ←WebSocket→ assistant-server (/voice/ws)
 Tất cả platform implementations chia sẻ chung:
 
 - **Protocol**: WebSocket (JSON control + binary audio)
-- **Auth**: JWT device pairing (code-based, reuse ESP32 flow)
+- **Auth**: RFC 8628 device pairing (code entered in the web app), device credential instead of JWT
 - **Audio**: PCM input (16kHz, mono, 16-bit) → OPUS output (TTS)
 
 ## Supported Platforms
@@ -37,26 +37,23 @@ Tất cả watch clients sử dụng chung WebSocket protocol với `assistant-w
 
 ## Shared Auth Flow
 
-Tất cả watch clients sử dụng chung code-based pairing flow:
+Tất cả watch clients dùng chung luồng ghép đôi theo RFC 8628 (Device Authorization Grant):
 
-1. First launch → watch hiển thị **6-character pairing code**
-2. Admin nhập code tại **Admin Dashboard → Devices**
-3. Admin chọn user + assistant → click **Bind**
-4. Watch nhận JWT tokens + device ID → lưu persistent
-5. Lần launch tiếp theo → skip pairing, dùng token đã lưu
+1. Watch gọi `POST /device/pair/init` → nhận `device_code` (bí mật, chỉ watch giữ) và `user_code` 8 chữ cái, hiển thị dạng `XXXX-XXXX`
+2. Chủ watch nhập mã trong **Web App → Settings → Devices**; watch được gán cho chính người đó và assistant đang mở
+3. Watch gọi `POST /device/pair/token {device_code}` mỗi `interval` giây: nhận `400 {"error": "authorization_pending"}` cho tới khi mã được nhập, sau đó nhận `{device_id, device_secret, assistant_id}` đúng một lần; các lần sau nhận `expired_token`
+4. Watch lưu `device_id` + `device_secret`; lần launch tiếp theo bỏ qua bước ghép đôi
+
+Watch không bao giờ nhận token tài khoản (JWT). Mỗi lần nói chuyện, watch đổi credential của device lấy voice token:
 
 ```
-Watch → GET /session-token?device_id=xxx → device-aware token
-Watch → WS /voice/ws?device-id=xxx&token=yyy → authenticated connection
+Watch → POST /voice/device-session-token (Device-Id, Device-Secret) → voice token
+Watch → WS /voice/ws?from=watch&device-id=xxx&assistant-id=yyy → authenticated connection
 ```
+
+`401` nghĩa là chủ đã xóa watch: app xóa credential và quay lại màn hình ghép đôi. Mỗi lần ghép đôi tạo một device mới.
 
 Hỗ trợ **multiple watches per user** — mỗi watch connect độc lập.
-
-### JWT Auto-Refresh
-
-- **Proactive timer** — refresh JWT 5 phút trước khi hết hạn
-- **401 fallback** — nếu timer miss (app suspended), intercept 401 và retry sau refresh
-- **Failure handling** — nếu refresh token bị revoke, clear credentials và redirect về pairing
 
 ## Project Structure
 
@@ -82,8 +79,7 @@ assistant-watch/
 
 - [x] WebSocket voice streaming (PCM in / OPUS out)
 - [x] Code-based device pairing
-- [x] Device-specific voice auth (device_id in token)
-- [x] JWT auto-refresh (TokenManager)
+- [x] Device-specific voice auth (device credential, no account token)
 - [x] Device metadata collection during pairing
 - [ ] OPUS encode/decode on client (reduce bandwidth)
 - [ ] Wake word detection

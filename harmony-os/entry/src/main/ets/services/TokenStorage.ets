@@ -1,5 +1,5 @@
 /**
- * TokenStorage — Persist and retrieve authentication tokens
+ * TokenStorage — Persist and retrieve the watch's device credential
  * using HarmonyOS @ohos.data.preferences (key-value store).
  */
 import { preferences } from '@kit.ArkData';
@@ -9,13 +9,14 @@ const TAG = 'TokenStorage';
 const DOMAIN = 0x0004;
 const PREFERENCES_NAME = 'auth_tokens';
 
-/** Token data structure. */
-export interface AuthTokens {
-  accessToken: string;
-  refreshToken: string;
-  userId: string;
-  assistantId: string;
+// Account tokens older app versions kept; the watch no longer holds any.
+const OLD_ACCOUNT_KEYS: string[] = ['access_token', 'refresh_token', 'user_id'];
+
+/** The credential a paired watch gets from /device/pair/token. */
+export interface DeviceCredential {
   deviceId: string;
+  deviceSecret: string;
+  assistantId: string;
 }
 
 export class TokenStorage {
@@ -25,99 +26,67 @@ export class TokenStorage {
   static async init(context: Context): Promise<void> {
     try {
       TokenStorage.store = await preferences.getPreferences(context, PREFERENCES_NAME);
+      for (const key of OLD_ACCOUNT_KEYS) {
+        await TokenStorage.store.delete(key);
+      }
+      await TokenStorage.store.flush();
       hilog.info(DOMAIN, TAG, 'TokenStorage initialized');
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'Failed to init TokenStorage: %{public}s', JSON.stringify(err));
     }
   }
 
-  /** Save authentication tokens. */
-  static async saveTokens(tokens: AuthTokens): Promise<void> {
+  /** Save the device credential. */
+  static async save(credential: DeviceCredential): Promise<void> {
     if (!TokenStorage.store) {
       hilog.error(DOMAIN, TAG, 'TokenStorage not initialized');
       return;
     }
     try {
-      await TokenStorage.store.put('access_token', tokens.accessToken);
-      await TokenStorage.store.put('refresh_token', tokens.refreshToken);
-      await TokenStorage.store.put('user_id', tokens.userId);
-      await TokenStorage.store.put('assistant_id', tokens.assistantId);
-      await TokenStorage.store.put('device_id', tokens.deviceId);
+      await TokenStorage.store.put('device_id', credential.deviceId);
+      await TokenStorage.store.put('device_secret', credential.deviceSecret);
+      await TokenStorage.store.put('assistant_id', credential.assistantId);
       await TokenStorage.store.flush();
-      hilog.info(DOMAIN, TAG, 'Tokens saved successfully');
+      hilog.info(DOMAIN, TAG, 'Device credential saved');
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to save tokens: %{public}s', JSON.stringify(err));
+      hilog.error(DOMAIN, TAG, 'Failed to save credential: %{public}s', JSON.stringify(err));
     }
   }
 
-  /** Load saved tokens, or null if not found. */
-  static async loadTokens(): Promise<AuthTokens | null> {
+  /** Load the saved credential, or null if the watch is not paired. */
+  static async load(): Promise<DeviceCredential | null> {
     if (!TokenStorage.store) {
       hilog.error(DOMAIN, TAG, 'TokenStorage not initialized');
       return null;
     }
     try {
-      const accessToken = await TokenStorage.store.get('access_token', '') as string;
-      const refreshToken = await TokenStorage.store.get('refresh_token', '') as string;
-      const userId = await TokenStorage.store.get('user_id', '') as string;
-      const assistantId = await TokenStorage.store.get('assistant_id', '') as string;
       const deviceId = await TokenStorage.store.get('device_id', '') as string;
+      const deviceSecret = await TokenStorage.store.get('device_secret', '') as string;
+      const assistantId = await TokenStorage.store.get('assistant_id', '') as string;
 
-      if (!accessToken || !refreshToken) {
+      if (!deviceId || !deviceSecret) {
         return null;
       }
 
-      return { accessToken, refreshToken, userId, assistantId, deviceId };
+      const credential: DeviceCredential = { deviceId, deviceSecret, assistantId };
+      return credential;
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to load tokens: %{public}s', JSON.stringify(err));
+      hilog.error(DOMAIN, TAG, 'Failed to load credential: %{public}s', JSON.stringify(err));
       return null;
     }
   }
 
-  /** Check if authenticated tokens exist. */
-  static async isLoggedIn(): Promise<boolean> {
-    const tokens = await TokenStorage.loadTokens();
-    return tokens !== null;
-  }
-
-  /** Clear all stored tokens (full logout, removes device_id too). */
-  static async clearTokens(): Promise<void> {
+  /** Forget the credential. */
+  static async clear(): Promise<void> {
     if (!TokenStorage.store) return;
     try {
-      await TokenStorage.store.delete('access_token');
-      await TokenStorage.store.delete('refresh_token');
-      await TokenStorage.store.delete('user_id');
-      await TokenStorage.store.delete('assistant_id');
       await TokenStorage.store.delete('device_id');
-      await TokenStorage.store.flush();
-      hilog.info(DOMAIN, TAG, 'Tokens cleared');
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to clear tokens: %{public}s', JSON.stringify(err));
-    }
-  }
-
-  /** Clear auth credentials but keep device_id for re-pair dedup. */
-  static async clearAuthOnly(): Promise<void> {
-    if (!TokenStorage.store) return;
-    try {
-      await TokenStorage.store.delete('access_token');
-      await TokenStorage.store.delete('refresh_token');
-      await TokenStorage.store.delete('user_id');
+      await TokenStorage.store.delete('device_secret');
       await TokenStorage.store.delete('assistant_id');
       await TokenStorage.store.flush();
-      hilog.info(DOMAIN, TAG, 'Auth tokens cleared (device_id preserved)');
+      hilog.info(DOMAIN, TAG, 'Device credential cleared');
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'Failed to clear auth tokens: %{public}s', JSON.stringify(err));
-    }
-  }
-
-  /** Load just the device_id (even when not logged in). */
-  static async getDeviceId(): Promise<string> {
-    if (!TokenStorage.store) return '';
-    try {
-      return await TokenStorage.store.get('device_id', '') as string;
-    } catch (err) {
-      return '';
+      hilog.error(DOMAIN, TAG, 'Failed to clear credential: %{public}s', JSON.stringify(err));
     }
   }
 }

@@ -19,7 +19,7 @@ import { router } from '@kit.ArkUI';
 import { WebSocketService, WebSocketCallbacks } from '../services/WebSocketService';
 import { AudioService } from '../services/AudioService';
 import { TokenStorage } from '../services/TokenStorage';
-import { TokenManager } from '../services/TokenManager';
+import { PairingService } from '../services/PairingService';
 import { VoiceState, VoiceListenMode } from '../models/VoiceModels';
 import { AuthConfig } from '../config/VoiceConfig';
 
@@ -56,7 +56,6 @@ struct VoicePage {
 
   aboutToDisappear(): void {
     hilog.info(DOMAIN, TAG, 'VoicePage aboutToDisappear');
-    TokenManager.cancelRefresh();
     this.cleanup();
   }
 
@@ -67,17 +66,13 @@ struct VoicePage {
     const context = getContext(this);
     await TokenStorage.init(context);
 
-    // Load saved tokens into AuthConfig
-    const tokens = await TokenStorage.loadTokens();
-    if (tokens) {
-      AuthConfig.JWT_TOKEN = tokens.accessToken;
-      AuthConfig.USER_ID = tokens.userId;
-      AuthConfig.ASSISTANT_ID = tokens.assistantId;
-      AuthConfig.DEVICE_ID = tokens.deviceId;
+    // Load the saved device credential into AuthConfig
+    const credential = await TokenStorage.load();
+    if (credential) {
+      AuthConfig.DEVICE_ID = credential.deviceId;
+      AuthConfig.DEVICE_SECRET = credential.deviceSecret;
+      AuthConfig.ASSISTANT_ID = credential.assistantId;
       hilog.info(DOMAIN, TAG, 'Credentials loaded from storage');
-
-      // Schedule proactive JWT refresh before expiry
-      TokenManager.scheduleRefresh();
     } else {
       hilog.info(DOMAIN, TAG, 'No saved credentials, redirecting to PairingPage');
       router.replaceUrl({ url: 'pages/PairingPage' });
@@ -168,12 +163,7 @@ struct VoicePage {
       return;
     }
 
-    this.wsService.setCredentials(
-      AuthConfig.JWT_TOKEN,
-      AuthConfig.USER_ID,
-      AuthConfig.ASSISTANT_ID,
-      AuthConfig.DEVICE_ID
-    );
+    this.wsService.setCredentials(AuthConfig.DEVICE_ID, AuthConfig.DEVICE_SECRET);
 
     this.errorMessage = '';
     await this.wsService.connect();
@@ -369,7 +359,7 @@ struct VoicePage {
           .backgroundColor('#555555')
           .margin({ left: 12 })
           .onClick(async () => {
-            await TokenManager.logout();
+            await PairingService.unpair();
           })
         }
         .margin({ top: 6 })

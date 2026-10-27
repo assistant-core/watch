@@ -1,49 +1,66 @@
 /**
- * PairingService — HTTP client for the watch pairing API.
+ * PairingService — HTTP client for the watch pairing API (RFC 8628).
  *
  * Endpoints:
- *   POST /device/pair/init   → { code, expires_in }
- *   GET  /device/pair/poll/X → { status, access_token?, ... }
- *   POST /device/token/refresh → { access_token, refresh_token }
+ *   POST /device/pair/init  → { device_code, user_code, expires_in, interval }
+ *   POST /device/pair/token → { device_id, device_secret, assistant_id }
+ *                             or 400 { error: authorization_pending | expired_token }
+ *
+ * The watch keeps device_code to itself and shows user_code, which its owner
+ * enters in the web app (Settings → Devices). It never gets an account token.
  */
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { ServerConfig } from '../config/VoiceConfig';
+import { router } from '@kit.ArkUI';
+import { ServerConfig, AuthConfig } from '../config/VoiceConfig';
+import { TokenStorage } from './TokenStorage';
 
 const TAG = 'PairingService';
 const DOMAIN = 0x0005;
 
 /** Response from POST /device/pair/init. */
 export interface PairingInitResult {
-  code: string;
+  device_code: string;
+  user_code: string;
   expires_in: number;
+  interval: number;
 }
 
-/** Response from GET /device/pair/poll/{code}. */
-export interface PairingPollResult {
-  status: string;  // "pending" | "paired" | "expired"
-  access_token: string;
-  refresh_token: string;
-  user_id: string;
-  assistant_id: string;
+/** Body of a successful POST /device/pair/token. */
+interface PairingTokenBody {
   device_id: string;
+  device_secret: string;
+  assistant_id: string;
 }
 
-/** Response from POST /device/token/refresh. */
-export interface TokenRefreshResult {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
+/** Body of a 400 from POST /device/pair/token. */
+interface PairingTokenError {
+  error: string;
+}
+
+/** Outcome of one POST /device/pair/token. */
+export interface PairingTokenResult {
+  status: string;  // "paired" | "pending" | "expired"
+  deviceId: string;
+  deviceSecret: string;
+  assistantId: string;
+}
+
+function tokenResult(status: string): PairingTokenResult {
+  const result: PairingTokenResult = {
+    status: status,
+    deviceId: '',
+    deviceSecret: '',
+    assistantId: '',
+  };
+  return result;
 }
 
 export class PairingService {
   /**
-   * Initialize a new pairing session.
-   * Returns a code to display on the watch screen.
-   * Optionally sends device_id for re-pair deduplication.
+   * Start pairing. Returns the code to show and the secret device_code.
    */
   static async initPairing(
-    deviceId?: string,
     board?: string,
     alias?: string,
     appVersion?: string,
@@ -54,9 +71,6 @@ export class PairingService {
       const url = `${ServerConfig.BASE_URL}/device/pair/init`;
 
       const body: Record<string, string> = {};
-      if (deviceId) {
-        body['device_id'] = deviceId;
-      }
       if (board) {
         body['board'] = board;
       }
@@ -83,8 +97,7 @@ export class PairingService {
 
       if (response.responseCode === 200) {
         const data = JSON.parse(response.result as string) as PairingInitResult;
-        hilog.info(DOMAIN, TAG, 'Pairing initiated: code=%{public}s, expires=%{public}d',
-          data.code, data.expires_in);
+        hilog.info(DOMAIN, TAG, 'Pairing initiated: expires=%{public}d', data.expires_in);
         return data;
       }
 
@@ -97,64 +110,63 @@ export class PairingService {
   }
 
   /**
-   * Poll the server for pairing status.
-   * Returns tokens when status = "paired".
+   * Ask for the device credential. "pending" until the owner enters the code;
+   * the credential is handed out once, after which the code is "expired".
+   * Network errors and rate limits count as "pending": the caller keeps asking
+   * until its countdown ends.
    */
-  static async pollPairing(code: string): Promise<PairingPollResult | null> {
+  static async requestToken(deviceCode: string): Promise<PairingTokenResult> {
     try {
       const httpRequest = http.createHttp();
-      const url = `${ServerConfig.BASE_URL}/device/pair/poll/${code}`;
-
-      const response = await httpRequest.request(url, {
-        method: http.RequestMethod.GET,
-        header: {
-          'Content-Type': 'application/json',
-        },
-        connectTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
-        readTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
-      });
-      httpRequest.destroy();
-
-      if (response.responseCode === 200) {
-        return JSON.parse(response.result as string) as PairingPollResult;
-      }
-
-      hilog.error(DOMAIN, TAG, 'pollPairing failed: HTTP %{public}d', response.responseCode);
-      return null;
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'pollPairing error: %{public}s', JSON.stringify(err));
-      return null;
-    }
-  }
-
-  /**
-   * Refresh an expired JWT using the refresh token.
-   */
-  static async refreshToken(refreshToken: string): Promise<TokenRefreshResult | null> {
-    try {
-      const httpRequest = http.createHttp();
-      const url = `${ServerConfig.BASE_URL}/device/pair/refresh`;
+      const url = `${ServerConfig.BASE_URL}/device/pair/token`;
+      const body: Record<string, string> = {};
+      body['device_code'] = deviceCode;
 
       const response = await httpRequest.request(url, {
         method: http.RequestMethod.POST,
         header: {
           'Content-Type': 'application/json',
         },
-        extraData: JSON.stringify({ refresh_token: refreshToken }),
+        extraData: JSON.stringify(body),
         connectTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
         readTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
       });
       httpRequest.destroy();
 
       if (response.responseCode === 200) {
-        return JSON.parse(response.result as string) as TokenRefreshResult;
+        const data = JSON.parse(response.result as string) as PairingTokenBody;
+        const result = tokenResult('paired');
+        result.deviceId = data.device_id;
+        result.deviceSecret = data.device_secret;
+        result.assistantId = data.assistant_id;
+        return result;
+      }
+      if (response.responseCode === 400) {
+        const data = JSON.parse(response.result as string) as PairingTokenError;
+        return tokenResult(data.error === 'authorization_pending' ? 'pending' : 'expired');
       }
 
-      hilog.error(DOMAIN, TAG, 'refreshToken failed: HTTP %{public}d', response.responseCode);
-      return null;
+      hilog.warn(DOMAIN, TAG, 'requestToken: HTTP %{public}d', response.responseCode);
+      return tokenResult('pending');
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'refreshToken error: %{public}s', JSON.stringify(err));
-      return null;
+      hilog.warn(DOMAIN, TAG, 'requestToken error: %{public}s', JSON.stringify(err));
+      return tokenResult('pending');
+    }
+  }
+
+  /**
+   * Forget the device credential and go back to pairing.
+   * The old device stays in the owner's list until they remove it.
+   */
+  static async unpair(): Promise<void> {
+    await TokenStorage.clear();
+    AuthConfig.DEVICE_ID = '';
+    AuthConfig.DEVICE_SECRET = '';
+    AuthConfig.ASSISTANT_ID = '';
+    try {
+      router.replaceUrl({ url: 'pages/PairingPage' });
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'Router navigation failed: %{public}s', JSON.stringify(e));
     }
   }
 }
