@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Voice assistant apps for smartwatches, talking to `assistant-server` in the `assistant-platform` repo. One folder per watch OS: `harmonyos/` (ArkTS), `wearos/` (Kotlin, coming). README is in Vietnamese; code, comments and commit messages are in English.
+Voice assistant apps for smartwatches, talking to `assistant-server` in the `assistant-platform` repo. One folder per watch OS: `harmonyos/` (ArkTS), `wearos/` (Kotlin). README is in Vietnamese; code, comments and commit messages are in English.
 
 ## Behavioral Guidelines
 
@@ -58,7 +58,7 @@ For multi-step tasks, define how each phase will be verified before calling it d
 - CI (`.github/workflows/contract.yml`) runs `sync.py --check` on every push and daily, reading the server repo with the `PLATFORM_DEPLOY_KEY` deploy key.
 - Released watch apps stay installed for months, so the server never breaks them. Additions keep `features.contract`; a breaking change bumps it, and the server keeps serving the old version until store apps have moved on.
 - Every app asks for `output_format: "pcm"` unless it decodes Opus, sends `features.contract`, plays at the `sample_rate` in the hello reply (not the one it asked for), and handles the error codes in the contract.
-- Keep the apps alike: when one platform settles a behavior (framing, reconnect backoff, error handling), the others follow it.
+- Each app follows its own platform's best practice for UX, storage and audio; the apps don't have to behave alike. When one platform finds a better way (Wear OS: tap to talk, Opus when a decoder exists), the others may adopt it.
 
 ## HarmonyOS
 
@@ -79,6 +79,22 @@ $DEVECO/tools/hvigor/bin/hvigorw assembleHap --mode module -p product=default -p
 - Target is API 21. ArkTS is strict: explicit types for every object literal, no optional interface fields, no structural typing (`Uint8Array.buffer` is not an `ArrayBuffer`; copy into `new ArrayBuffer(n)`).
 - `AudioRenderer.write()` is deprecated: playback uses the `writeData` callback.
 - The app has never run on a real watch. Say so when reporting a change as working.
+
+## Wear OS
+
+Build from `wearos/` with JDK 17+ (Android Studio's JBR) and `platforms;android-37.0`:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew assembleDebug lintDebug testDebugUnitTest
+./gradlew connectedDebugAndroidTest   # emulator or watch attached
+```
+
+- Unit tests read `protocol/fixtures` as test resources; no generated copy.
+- `BASE_URL` is a `buildConfigField`: debug `http://localhost:7007` (`adb reverse tcp:7007 tcp:7007`, cleartext allowed only in `src/debug`), release `https://api.assistantcore.com`.
+- Strings live in `res/values{,-vi}/strings.xml`.
+- `AudioTrack.getPlaybackHeadPosition()` reads 0 right after `stop()`, so `ReplyPlayer` waits out the frames left by time. `connectedDebugAndroidTest` checks a reply plays to the end.
+- Never run on a real watch, only the Wear OS 5 emulator. Say so when reporting a change as working.
 
 ## Design
 

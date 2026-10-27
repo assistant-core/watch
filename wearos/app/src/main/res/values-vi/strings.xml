@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_title">Ghép đôi đồng hồ</string>
+    <string name="pair_instructions">Mở trang trợ lý của bạn, vào Cài đặt › Thiết bị và nhập mã này</string>
+    <string name="pair_time_left">Còn %1$d:%2$02d</string>
+    <string name="pair_expired">Mã đã hết hạn</string>
+    <string name="pair_code_failed">Không lấy được mã. Kiểm tra kết nối.</string>
+    <string name="pair_retry">Mã mới</string>
+
+    <string name="status_idle">Chạm để nói</string>
+    <string name="status_connecting">Đang kết nối…</string>
+    <string name="status_listening">Đang nghe…</string>
+    <string name="status_thinking">Đang nghĩ…</string>
+    <string name="status_speaking">Đang trả lời…</string>
+
+    <string name="action_talk">Nói</string>
+    <string name="action_done">Nói xong</string>
+    <string name="action_stop">Dừng</string>
+    <string name="forget_watch">Quên đồng hồ này</string>
+    <string name="forget_confirm">Chạm lần nữa để quên</string>
+
+    <string name="error_mic_permission">Cho phép dùng micro để nói chuyện với trợ lý</string>
+    <string name="error_mic_unavailable">Micro đang bận</string>
+    <string name="error_no_connection">Không kết nối được máy chủ. Kiểm tra kết nối.</string>
+    <string name="error_connection_lost">Mất kết nối. Chạm để thử lại.</string>
+    <string name="error_session_expired">Phiên đã hết hạn. Chạm để thử lại.</string>
+    <string name="error_no_access">Không có quyền dùng trợ lý này</string>
+    <string name="error_server_too_old">Máy chủ quá cũ so với ứng dụng này</string>
+    <string name="error_voice_disabled">Trợ lý này đã tắt giọng nói</string>
+    <string name="error_voice_unavailable">Giọng nói đang không dùng được. Thử lại sau.</string>
+    <string name="error_out_of_credits">Đã hết credit</string>
+    <string name="error_not_heard">Chưa nghe rõ. Chạm để thử lại.</string>
+    <string name="error_no_reply">Không có phản hồi. Chạm để thử lại.</string>
+    <string name="error_playback">Không phát được câu trả lời. Chạm để thử lại.</string>
+    <string name="error_unknown">Đã có lỗi. Chạm để thử lại.</string>
+</resources>

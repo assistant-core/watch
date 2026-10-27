@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name" translatable="false">Assistant Core</string>
+
+    <string name="pair_title">Pair this watch</string>
+    <string name="pair_instructions">On your assistant\'s page, open Settings › Devices and enter this code</string>
+    <string name="pair_time_left" tools:ignore="PluralsCandidate">%1$d:%2$02d left</string>
+    <string name="pair_expired">The code expired</string>
+    <string name="pair_code_failed">Couldn\'t get a code. Check the connection.</string>
+    <string name="pair_retry">New code</string>
+
+    <string name="status_idle">Tap to talk</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_listening">Listening…</string>
+    <string name="status_thinking">Thinking…</string>
+    <string name="status_speaking">Speaking…</string>
+
+    <string name="action_talk">Talk</string>
+    <string name="action_done">Done talking</string>
+    <string name="action_stop">Stop</string>
+    <string name="forget_watch">Forget this watch</string>
+    <string name="forget_confirm">Tap again to forget</string>
+
+    <string name="error_mic_permission">Allow the microphone to talk to your assistant</string>
+    <string name="error_mic_unavailable">The microphone is busy</string>
+    <string name="error_no_connection">Can\'t reach the server. Check the connection.</string>
+    <string name="error_connection_lost">Connection lost. Tap to try again.</string>
+    <string name="error_session_expired">Session expired. Tap to try again.</string>
+    <string name="error_no_access">No access to this assistant</string>
+    <string name="error_server_too_old">The server is too old for this app</string>
+    <string name="error_voice_disabled">Voice is turned off for this assistant</string>
+    <string name="error_voice_unavailable">Voice is unavailable. Try again later.</string>
+    <string name="error_out_of_credits">Out of credits</string>
+    <string name="error_not_heard">Didn\'t catch that. Tap to try again.</string>
+    <string name="error_no_reply">No reply. Tap to try again.</string>
+    <string name="error_playback">Couldn\'t play the reply. Tap to try again.</string>
+    <string name="error_unknown">Something went wrong. Tap to try again.</string>
+</resources>

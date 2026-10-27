@@ -7,7 +7,7 @@ Client giọng nói cho đồng hồ thông minh, kết nối tới `assistant-s
 | Platform      | Thư mục                    | Trạng thái      | Thiết bị                          |
 | ------------- | -------------------------- | --------------- | --------------------------------- |
 | **HarmonyOS** | [`harmonyos/`](harmonyos/) | Đang phát triển | Huawei WATCH 5 (smart wearable); dòng GT/Fit là lite wearable, chưa chạy được |
-| **Wear OS**   | `wearos/`                  | Kế hoạch        | Samsung Galaxy Watch, Pixel Watch |
+| **Wear OS**   | [`wearos/`](wearos/)       | Đang phát triển | Wear OS 3+: Galaxy Watch 4+, Pixel Watch |
 | **watchOS**   | —                          | Cần spike       | Apple Watch                       |
 
 ## Contract
@@ -31,5 +31,5 @@ Tóm tắt:
 ```
 protocol/      Bản sao contract + fixtures, sync.py
 harmonyos/     App HarmonyOS (ArkTS)
-wearos/        App Wear OS (Kotlin, sắp có)
+wearos/        App Wear OS (Kotlin)
 ```
