@@ -73,6 +73,9 @@ $DEVECO/tools/hvigor/bin/hvigorw assembleHap --mode module -p product=default -p
 ```
 
 - The build rewrites `oh-package-lock.json5` (drops the trailing newline). Run `git checkout -- harmonyos/oh-package-lock.json5` afterwards.
+- Host tests: `hvigorw test -p module=entry@default -p product=default --no-daemon`. It exits 0 even when tests fail; the result is the `OHOS_REPORT_RESULT` line in `entry/.test/default/intermediates/test/coverage_data/coverage.log`. Delete that log before each run: it survives runs, so a run that never reaches the tests shows the old result. Tests read the contract examples from `entry/src/test/Fixtures.ets`, which `protocol/sync.py` writes.
+- `BASE_URL` comes from `buildProfileFields` in `entry/build-profile.json5` (debug: localhost via `hdc rport tcp:7007 tcp:7007`; release: `https://api.assistantcore.com`).
+- User-facing text lives in `resources/{base,vi}/element/string.json`. Use `$r('app.string.…')` in `build()` and `str($r(…))` (`common/Strings.ets`) elsewhere.
 - Target is API 21. ArkTS is strict: explicit types for every object literal, no optional interface fields, no structural typing (`Uint8Array.buffer` is not an `ArrayBuffer`; copy into `new ArrayBuffer(n)`).
 - `AudioRenderer.write()` is deprecated: playback uses the `writeData` callback.
 - The app has never run on a real watch. Say so when reporting a change as working.

@@ -17,22 +17,24 @@ Watch App ←WebSocket→ assistant-server (/voice/ws)
 | Language     | ArkTS (TypeScript superset) |
 | UI Framework | ArkUI (declarative)         |
 | IDE          | DevEco Studio               |
-| Target OS    | HarmonyOS NEXT (≥ 5.0)      |
-| Device       | Huawei Watch (wearable)     |
+| Target OS    | HarmonyOS 6.0.1 (API 21) or later |
+| Device       | Huawei WATCH 5 line (smart wearable; GT/Fit are lite) |
 
 ## Project Structure
 
 ```
 harmonyos/entry/src/main/ets/
+├── common/
+│   └── Strings.ets             # Localized strings outside build()
 ├── config/
-│   └── VoiceConfig.ets         # Audio params, server URL, auth config
+│   └── VoiceConfig.ets         # Audio params, server URL, auth config, hello
 ├── models/
 │   └── VoiceModels.ets         # State enum, protocol message types
 ├── services/
 │   ├── WebSocketService.ets    # WebSocket client (protocol handler)
 │   ├── AudioService.ets        # Mic capture (PCM) + speaker playback
 │   ├── PairingService.ets      # Pairing HTTP client (init/token/unpair)
-│   └── TokenStorage.ets        # Persistent device credential storage
+│   └── TokenStorage.ets        # Device credential in the Asset Store
 ├── pages/
 │   ├── Index.ets               # Main voice UI (PTT, transcript, status)
 │   └── PairingPage.ets         # Pairing code display + token requests
@@ -45,19 +47,25 @@ harmonyos/entry/src/main/ets/
 ### Prerequisites
 
 1. Install [DevEco Studio](https://developer.huawei.com/consumer/en/deveco-studio/)
-2. HarmonyOS SDK (API 12+)
+2. HarmonyOS SDK (API 21)
 3. HarmonyOS Watch emulator or real device
 
 ### Configuration
 
-Edit `entry/src/main/ets/config/VoiceConfig.ets`:
+The server URL comes from the build mode, in `entry/build-profile.json5` (`buildProfileFields.BASE_URL`):
 
-```typescript
-export const SERVER_CONFIG = {
-  BASE_URL: "https://your-server.com", // ← Your assistant-server URL
-  // ...
-};
+| Build mode | `BASE_URL`                      |
+| ---------- | ------------------------------- |
+| `debug`    | `http://localhost:7007`         |
+| `release`  | `https://api.assistantcore.com` |
+
+`localhost` on a watch or emulator is the watch itself. Forward its port 7007 to the server on your computer:
+
+```bash
+hdc rport tcp:7007 tcp:7007
 ```
+
+Release builds only use HTTPS, but the app does not block cleartext HTTP. Forum posts put the `network_config.json` switch for that at API 23 (unconfirmed); the app targets API 21.
 
 ## Authentication
 
@@ -66,9 +74,9 @@ export const SERVER_CONFIG = {
 The watch pairs with the RFC 8628 Device Authorization Grant (no hardcoded credentials):
 
 1. First launch → `POST /device/pair/init` returns a secret `device_code` and an 8-letter `user_code`, shown as `XXXX-XXXX`
-2. The owner enters the code in **Web App → Settings → Devices**; the watch is linked to them and the assistant they have open
+2. The owner enters the code on their assistant's page under **Settings → Devices** (the watch shows this instruction); the watch is linked to them and the assistant they have open
 3. Every `interval` seconds the watch calls `POST /device/pair/token {device_code}`. It gets `400 {"error": "authorization_pending"}` until the code is entered, then `{device_id, device_secret, assistant_id}` once, and `expired_token` after that. It asks one last time when the countdown ends.
-4. The credential is persisted — subsequent launches skip pairing
+4. The credential is kept in the Asset Store (`@kit.AssetStoreKit`), encrypted by the system — subsequent launches skip pairing
 
 The watch never holds an account token. Each pairing creates a new device.
 
@@ -111,6 +119,18 @@ export PATH=$DEVECO/tools/node/bin:$JAVA_HOME/bin:$PATH
 $DEVECO/tools/hvigor/bin/hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
 ```
 
+### Tests
+
+`entry/src/test/` runs on the computer, no watch needed. It checks the app's models against the examples in the server contract (`Fixtures.ets`, written by `protocol/sync.py`).
+
+```bash
+rm -f entry/.test/default/intermediates/test/coverage_data/coverage.log
+$DEVECO/tools/hvigor/bin/hvigorw test -p module=entry@default -p product=default --no-daemon
+grep -o "OHOS_REPORT_RESULT.*" entry/.test/default/intermediates/test/coverage_data/coverage.log
+```
+
+The command exits 0 even when a test fails: read the result line.
+
 ## Protocol
 
 Uses the same WebSocket protocol as `assistant-web`:
@@ -120,7 +140,7 @@ Uses the same WebSocket protocol as `assistant-web`:
 | Client → Server | JSON   | `hello`, `listen` (start/stop), `abort` |
 | Client → Server | Binary | PCM audio frames (16kHz, mono, 16-bit)  |
 | Server → Client | JSON   | `hello`, `stt`, `llm`, `tts`, `error`   |
-| Server → Client | Binary | OPUS audio frames (TTS)                 |
+| Server → Client | Binary | PCM16 at the hello `sample_rate` (TTS)  |
 
 ## Permissions
 

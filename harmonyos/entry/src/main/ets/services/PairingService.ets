@@ -56,6 +56,23 @@ function tokenResult(status: string): PairingTokenResult {
   return result;
 }
 
+/** Read one /device/pair/token response (docs/voice/watch.md). */
+export function parseTokenResponse(responseCode: number, body: string): PairingTokenResult {
+  if (responseCode === 200) {
+    const data = JSON.parse(body) as PairingTokenBody;
+    const result = tokenResult('paired');
+    result.deviceId = data.device_id;
+    result.deviceSecret = data.device_secret;
+    result.assistantId = data.assistant_id;
+    return result;
+  }
+  if (responseCode === 400) {
+    const data = JSON.parse(body) as PairingTokenError;
+    return tokenResult(data.error === 'authorization_pending' ? 'pending' : 'expired');
+  }
+  return tokenResult('pending');
+}
+
 export class PairingService {
   /**
    * Start pairing. Returns the code to show and the secret device_code.
@@ -133,21 +150,10 @@ export class PairingService {
       });
       httpRequest.destroy();
 
-      if (response.responseCode === 200) {
-        const data = JSON.parse(response.result as string) as PairingTokenBody;
-        const result = tokenResult('paired');
-        result.deviceId = data.device_id;
-        result.deviceSecret = data.device_secret;
-        result.assistantId = data.assistant_id;
-        return result;
+      if (response.responseCode !== 200 && response.responseCode !== 400) {
+        hilog.warn(DOMAIN, TAG, 'requestToken: HTTP %{public}d', response.responseCode);
       }
-      if (response.responseCode === 400) {
-        const data = JSON.parse(response.result as string) as PairingTokenError;
-        return tokenResult(data.error === 'authorization_pending' ? 'pending' : 'expired');
-      }
-
-      hilog.warn(DOMAIN, TAG, 'requestToken: HTTP %{public}d', response.responseCode);
-      return tokenResult('pending');
+      return parseTokenResponse(response.responseCode, response.result as string);
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'requestToken error: %{public}s', JSON.stringify(err));
       return tokenResult('pending');

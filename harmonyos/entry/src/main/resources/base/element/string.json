@@ -2,11 +2,11 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "module description"
+      "value": "Voice assistant for the watch"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "description"
+      "value": "Talk to your assistant"
     },
     {
       "name": "EntryAbility_label",
@@ -15,6 +15,126 @@
     {
       "name": "mic_permission_reason",
       "value": "Microphone is needed for voice conversations with the AI assistant."
+    },
+    {
+      "name": "pair_title",
+      "value": "⌚ Pair watch"
+    },
+    {
+      "name": "pair_initializing",
+      "value": "Initializing..."
+    },
+    {
+      "name": "pair_getting_code",
+      "value": "Getting code..."
+    },
+    {
+      "name": "pair_code_failed",
+      "value": "Failed to get code"
+    },
+    {
+      "name": "pair_instructions",
+      "value": "On your assistant's page, open Settings › Devices and enter this code"
+    },
+    {
+      "name": "pair_done",
+      "value": "Paired! ✓"
+    },
+    {
+      "name": "pair_expired",
+      "value": "Code expired"
+    },
+    {
+      "name": "pair_retry",
+      "value": "🔄 Retry"
+    },
+    {
+      "name": "status_tap_to_connect",
+      "value": "Tap to connect"
+    },
+    {
+      "name": "status_connecting",
+      "value": "Connecting..."
+    },
+    {
+      "name": "status_hold_to_talk",
+      "value": "Hold to talk"
+    },
+    {
+      "name": "status_listening",
+      "value": "Listening..."
+    },
+    {
+      "name": "status_thinking",
+      "value": "Thinking..."
+    },
+    {
+      "name": "status_speaking",
+      "value": "Speaking..."
+    },
+    {
+      "name": "status_error",
+      "value": "Error occurred"
+    },
+    {
+      "name": "error_mic_permission",
+      "value": "Microphone permission required"
+    },
+    {
+      "name": "error_not_paired",
+      "value": "Not paired yet"
+    },
+    {
+      "name": "error_not_connected",
+      "value": "Not connected"
+    },
+    {
+      "name": "error_watch_removed",
+      "value": "This watch was removed. Pair it again."
+    },
+    {
+      "name": "error_no_access",
+      "value": "No access to this assistant"
+    },
+    {
+      "name": "error_server_unavailable",
+      "value": "Server unavailable. Try again later."
+    },
+    {
+      "name": "error_no_connection",
+      "value": "No connection"
+    },
+    {
+      "name": "error_connection_failed",
+      "value": "Connection failed"
+    },
+    {
+      "name": "error_connection_lost",
+      "value": "Connection lost"
+    },
+    {
+      "name": "error_server_too_old",
+      "value": "Server is too old for this app"
+    },
+    {
+      "name": "error_unknown",
+      "value": "Unknown error"
+    },
+    {
+      "name": "error_session_expired",
+      "value": "Session expired. Tap to reconnect."
+    },
+    {
+      "name": "error_voice_disabled",
+      "value": "Voice is turned off for this assistant"
+    },
+    {
+      "name": "error_voice_unavailable",
+      "value": "Voice is unavailable. Try again later."
+    },
+    {
+      "name": "error_out_of_credits",
+      "value": "Out of credits"
     }
   ]
 }

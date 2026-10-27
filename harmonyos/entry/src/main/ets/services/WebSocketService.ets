@@ -8,18 +8,17 @@ import { webSocket } from '@kit.NetworkKit';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router } from '@kit.ArkUI';
-import { CONTRACT_VERSION, getDefaultAudioParams, ServerConfig } from '../config/VoiceConfig';
+import { buildHello, ServerConfig } from '../config/VoiceConfig';
 import { PairingService } from './PairingService';
+import { str } from '../common/Strings';
 import {
   VoiceState,
   VoiceListenMode,
   SessionTokenResponse,
-  HelloMessage,
   ListenMessage,
   AbortMessage,
   AudioParams,
   Features,
-  HelloAudioParams,
 } from '../models/VoiceModels';
 
 const TAG = 'WebSocketService';
@@ -40,7 +39,7 @@ export interface WebSocketCallbacks {
 }
 
 /** Typed JSON message map for parsing server messages. */
-interface ServerMessage {
+export interface ServerMessage {
   type: string;
   session_id: string;
   text: string;
@@ -53,6 +52,11 @@ interface ServerMessage {
   transport: string;
   audio_params: AudioParams;
   features: Features;
+}
+
+/** Playback params from the server hello, or null if it would send Opus we cannot play. */
+export function playbackParams(hello: ServerMessage): AudioParams | null {
+  return hello.audio_params && hello.audio_params.format === 'pcm' ? hello.audio_params : null;
 }
 
 export class WebSocketService {
@@ -114,20 +118,20 @@ export class WebSocketService {
         // The owner removed this watch: pair again.
         hilog.warn(DOMAIN, TAG, 'Device credential rejected — unpairing');
         await PairingService.unpair();
-        this.tokenError = 'This watch was removed. Pair it again.';
+        this.tokenError = str($r('app.string.error_watch_removed'));
         return null;
       } else if (response.responseCode === 403) {
         // The owner lost access to the assistant; the credential stays valid.
-        this.tokenError = 'No access to this assistant';
+        this.tokenError = str($r('app.string.error_no_access'));
         return null;
       } else {
         hilog.error(DOMAIN, TAG, 'Failed to get session token: HTTP %{public}d', response.responseCode);
-        this.tokenError = 'Server unavailable. Try again later.';
+        this.tokenError = str($r('app.string.error_server_unavailable'));
         return null;
       }
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'getSessionToken error: %{public}s', JSON.stringify(err));
-      this.tokenError = 'No connection';
+      this.tokenError = str($r('app.string.error_no_connection'));
       return null;
     }
   }
@@ -186,7 +190,7 @@ export class WebSocketService {
       return true;
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'connect error: %{public}s', JSON.stringify(err));
-      this.fail('Connection failed');
+      this.fail(str($r('app.string.error_connection_failed')));
       this.isConnecting = false;
       return false;
     }
@@ -310,15 +314,8 @@ export class WebSocketService {
     this.ws.on('open', () => {
       hilog.info(DOMAIN, TAG, 'WebSocket opened, sending hello...');
       // Send hello message after handshake is complete
-      const audioParams: HelloAudioParams = getDefaultAudioParams();
-      const features: Features = { mcp: false, contract: CONTRACT_VERSION };
-      const helloMessage: HelloMessage = {
-        type: 'hello',
-        audio_params: audioParams,
-        features: features,
-      };
       if (this.ws !== null) {
-        this.ws.send(JSON.stringify(helloMessage));
+        this.ws.send(JSON.stringify(buildHello()));
       }
     });
 
@@ -343,7 +340,7 @@ export class WebSocketService {
       } else if (wasOpen && this.reconnectAttempt < ServerConfig.RECONNECT_ATTEMPTS) {
         this.scheduleReconnect();
       } else {
-        this.fail('Connection lost');
+        this.fail(str($r('app.string.error_connection_lost')));
       }
     });
 
@@ -351,7 +348,7 @@ export class WebSocketService {
       hilog.error(DOMAIN, TAG, 'WebSocket error: %{public}s', err.message);
       // A session that was open reconnects from the close event.
       if (this.sessionId === '') {
-        this.fail('Connection failed');
+        this.fail(str($r('app.string.error_connection_failed')));
       }
     });
   }
@@ -374,22 +371,23 @@ export class WebSocketService {
       switch (msgType) {
         case 'hello':
           // A server without PCM output would send Opus we cannot play.
-          if (!message.audio_params || message.audio_params.format !== 'pcm') {
+          const params = playbackParams(message);
+          if (params === null) {
             hilog.error(DOMAIN, TAG, 'Server does not send PCM; contract=%{public}s',
               JSON.stringify(message.features));
-            this.fail('Server is too old for this app');
+            this.fail(str($r('app.string.error_server_too_old')));
             this.disconnect();
             break;
           }
           this.reconnectAttempt = 0;
           this.sessionId = message.session_id || '';
           if (this.callbacks !== null) {
-            this.callbacks.onAudioParams(message.audio_params);
+            this.callbacks.onAudioParams(params);
             this.callbacks.onSessionId(this.sessionId);
             this.callbacks.onStateChange(VoiceState.CONNECTED);
           }
           hilog.info(DOMAIN, TAG, 'Server hello received, session_id=%{public}s, rate=%{public}d',
-            this.sessionId, message.audio_params.sample_rate);
+            this.sessionId, params.sample_rate);
           break;
 
         case 'stt':
@@ -421,7 +419,7 @@ export class WebSocketService {
           break;
 
         case 'error':
-          this.handleServerError(message.code || '', message.message || 'Unknown error');
+          this.handleServerError(message.code || '', message.message || str($r('app.string.error_unknown')));
           break;
 
         case 'server':
@@ -455,19 +453,19 @@ export class WebSocketService {
         PairingService.unpair();
         break;
       case 'unauthorized':
-        this.fail('Session expired. Tap to reconnect.');
+        this.fail(str($r('app.string.error_session_expired')));
         break;
       case 'voice_disabled':
-        this.fail('Voice is turned off for this assistant');
+        this.fail(str($r('app.string.error_voice_disabled')));
         break;
       case 'voice_config_unavailable':
-        this.fail('Voice is unavailable. Try again later.');
+        this.fail(str($r('app.string.error_voice_unavailable')));
         break;
       case 'insufficient_credits':
         // The socket stays open; only this turn failed.
         this.speaking = false;
         if (this.callbacks !== null) {
-          this.callbacks.onError('Out of credits');
+          this.callbacks.onError(str($r('app.string.error_out_of_credits')));
           this.callbacks.onStateChange(VoiceState.CONNECTED);
         }
         break;

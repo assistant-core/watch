@@ -1,7 +1,7 @@
 {
   "app": {
-    "bundleName": "com.example.assistantwatch",
-    "vendor": "example",
+    "bundleName": "com.assistantcore.watch",
+    "vendor": "Assistant Core",
     "versionCode": 1000000,
     "versionName": "1.0.0",
     "icon": "$media:layered_image",

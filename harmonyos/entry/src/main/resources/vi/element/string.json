@@ -1,0 +1,140 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Trợ lý giọng nói trên đồng hồ"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Nói chuyện với trợ lý của bạn"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Assistant Watch"
+    },
+    {
+      "name": "mic_permission_reason",
+      "value": "Cần micro để nói chuyện bằng giọng với trợ lý AI."
+    },
+    {
+      "name": "pair_title",
+      "value": "⌚ Ghép đôi đồng hồ"
+    },
+    {
+      "name": "pair_initializing",
+      "value": "Đang khởi động..."
+    },
+    {
+      "name": "pair_getting_code",
+      "value": "Đang lấy mã..."
+    },
+    {
+      "name": "pair_code_failed",
+      "value": "Không lấy được mã"
+    },
+    {
+      "name": "pair_instructions",
+      "value": "Mở trang trợ lý của bạn, vào Cài đặt › Thiết bị và nhập mã này"
+    },
+    {
+      "name": "pair_done",
+      "value": "Đã ghép đôi ✓"
+    },
+    {
+      "name": "pair_expired",
+      "value": "Mã đã hết hạn"
+    },
+    {
+      "name": "pair_retry",
+      "value": "🔄 Thử lại"
+    },
+    {
+      "name": "status_tap_to_connect",
+      "value": "Chạm để kết nối"
+    },
+    {
+      "name": "status_connecting",
+      "value": "Đang kết nối..."
+    },
+    {
+      "name": "status_hold_to_talk",
+      "value": "Giữ để nói"
+    },
+    {
+      "name": "status_listening",
+      "value": "Đang nghe..."
+    },
+    {
+      "name": "status_thinking",
+      "value": "Đang nghĩ..."
+    },
+    {
+      "name": "status_speaking",
+      "value": "Đang trả lời..."
+    },
+    {
+      "name": "status_error",
+      "value": "Đã có lỗi"
+    },
+    {
+      "name": "error_mic_permission",
+      "value": "Cần quyền dùng micro"
+    },
+    {
+      "name": "error_not_paired",
+      "value": "Chưa ghép đôi"
+    },
+    {
+      "name": "error_not_connected",
+      "value": "Chưa kết nối"
+    },
+    {
+      "name": "error_watch_removed",
+      "value": "Đồng hồ này đã bị gỡ. Hãy ghép đôi lại."
+    },
+    {
+      "name": "error_no_access",
+      "value": "Không có quyền dùng trợ lý này"
+    },
+    {
+      "name": "error_server_unavailable",
+      "value": "Máy chủ không phản hồi. Thử lại sau."
+    },
+    {
+      "name": "error_no_connection",
+      "value": "Không có kết nối mạng"
+    },
+    {
+      "name": "error_connection_failed",
+      "value": "Kết nối thất bại"
+    },
+    {
+      "name": "error_connection_lost",
+      "value": "Mất kết nối"
+    },
+    {
+      "name": "error_server_too_old",
+      "value": "Máy chủ quá cũ so với ứng dụng này"
+    },
+    {
+      "name": "error_unknown",
+      "value": "Lỗi không xác định"
+    },
+    {
+      "name": "error_session_expired",
+      "value": "Phiên đã hết hạn. Chạm để kết nối lại."
+    },
+    {
+      "name": "error_voice_disabled",
+      "value": "Trợ lý này đã tắt giọng nói"
+    },
+    {
+      "name": "error_voice_unavailable",
+      "value": "Giọng nói đang không dùng được. Thử lại sau."
+    },
+    {
+      "name": "error_out_of_credits",
+      "value": "Đã hết credit"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import { bundleManager } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { PairingService } from '../services/PairingService';
 import { TokenStorage, DeviceCredential } from '../services/TokenStorage';
+import { str } from '../common/Strings';
 
 const TAG = 'PairingPage';
 const DOMAIN = 0x0006;
@@ -28,7 +29,7 @@ const DOMAIN = 0x0006;
 struct PairingPage {
   @State pairingCode: string = '';
   @State remainingSeconds: number = 0;
-  @State statusText: string = 'Initializing...';
+  @State statusText: string = str($r('app.string.pair_initializing'));
   @State isLoading: boolean = true;
   @State isExpired: boolean = false;
 
@@ -61,7 +62,7 @@ struct PairingPage {
     this.stopTimers();
     this.isLoading = true;
     this.isExpired = false;
-    this.statusText = 'Getting code...';
+    this.statusText = str($r('app.string.pair_getting_code'));
 
     // Collect device metadata from HarmonyOS APIs
     const board = deviceInfo.productModel || undefined;
@@ -82,7 +83,7 @@ struct PairingPage {
       osVersion,
     );
     if (!result) {
-      this.statusText = 'Failed to get code';
+      this.statusText = str($r('app.string.pair_code_failed'));
       this.isLoading = false;
       this.isExpired = true;
       return;
@@ -92,7 +93,7 @@ struct PairingPage {
     this.pairingCode = result.user_code;
     this.remainingSeconds = result.expires_in;
     this.isLoading = false;
-    this.statusText = 'Settings › Devices';
+    this.statusText = str($r('app.string.pair_instructions'));
 
     // Start countdown; ask one last time when it ends, in case the code
     // was entered between two requests.
@@ -123,7 +124,7 @@ struct PairingPage {
       hilog.info(DOMAIN, TAG, 'Pairing successful!');
       this.stopTimers();
       this.deviceCode = '';
-      this.statusText = 'Paired! ✓';
+      this.statusText = str($r('app.string.pair_done'));
 
       const credential: DeviceCredential = {
         deviceId: result.deviceId,
@@ -145,7 +146,7 @@ struct PairingPage {
     this.stopTimers();
     this.deviceCode = '';
     this.isExpired = true;
-    this.statusText = 'Code expired';
+    this.statusText = str($r('app.string.pair_expired'));
   }
 
   private formatTime(seconds: number): string {
@@ -158,7 +159,7 @@ struct PairingPage {
   build() {
     Column() {
       // ── Title ──────────────────────────────────────────
-      Text('⌚ Pair Watch')
+      Text($r('app.string.pair_title'))
         .fontSize(14)
         .fontColor('#AAAAAA')
         .margin({ top: 16 })
@@ -183,6 +184,8 @@ struct PairingPage {
       Text(this.statusText)
         .fontSize(12)
         .fontColor(this.isExpired ? '#F44336' : '#CCCCCC')
+        .width('80%')
+        .textAlign(TextAlign.Center)
         .margin({ top: 8 })
 
       // ── Countdown ─────────────────────────────────────
@@ -195,7 +198,7 @@ struct PairingPage {
 
       // ── Retry Button ──────────────────────────────────
       if (this.isExpired) {
-        Button('🔄 Retry')
+        Button($r('app.string.pair_retry'))
           .fontSize(12)
           .width(80)
           .height(32)

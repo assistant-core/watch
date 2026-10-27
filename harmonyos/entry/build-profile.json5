@@ -9,8 +9,20 @@
   },
   "buildOptionSet": [
     {
+      "name": "debug",
+      "arkOptions": {
+        // Reach a server on the host with `hdc rport tcp:7007 tcp:7007`.
+        "buildProfileFields": {
+          "BASE_URL": "http://localhost:7007"
+        }
+      }
+    },
+    {
       "name": "release",
       "arkOptions": {
+        "buildProfileFields": {
+          "BASE_URL": "https://api.assistantcore.com"
+        },
         "obfuscation": {
           "ruleOptions": {
             "enable": false,

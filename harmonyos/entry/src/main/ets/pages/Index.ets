@@ -22,6 +22,7 @@ import { TokenStorage } from '../services/TokenStorage';
 import { PairingService } from '../services/PairingService';
 import { AudioParams, VoiceState, VoiceListenMode } from '../models/VoiceModels';
 import { AuthConfig } from '../config/VoiceConfig';
+import { str } from '../common/Strings';
 
 const TAG = 'VoicePage';
 const DOMAIN = 0x0003;
@@ -62,10 +63,6 @@ struct VoicePage {
   // ── Auth ───────────────────────────────────────────────
 
   private async loadCredentials(): Promise<void> {
-    // Initialize token storage
-    const context = getContext(this);
-    await TokenStorage.init(context);
-
     // Load the saved device credential into AuthConfig
     const credential = await TokenStorage.load();
     if (credential) {
@@ -141,7 +138,7 @@ struct VoicePage {
         hilog.info(DOMAIN, TAG, 'Microphone permission granted');
       } else {
         hilog.warn(DOMAIN, TAG, 'Microphone permission denied');
-        this.errorMessage = 'Microphone permission required';
+        this.errorMessage = str($r('app.string.error_mic_permission'));
       }
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'Permission request failed: %{public}s', JSON.stringify(err));
@@ -164,7 +161,7 @@ struct VoicePage {
 
     // Check if we have credentials
     if (!AuthConfig.hasCredentials()) {
-      this.errorMessage = 'Not paired yet';
+      this.errorMessage = str($r('app.string.error_not_paired'));
       router.replaceUrl({ url: 'pages/PairingPage' });
       return;
     }
@@ -178,7 +175,7 @@ struct VoicePage {
   /** PTT button pressed — start recording. */
   private async handlePttPress(): Promise<void> {
     if (!this.wsService.isConnected()) {
-      this.errorMessage = 'Not connected';
+      this.errorMessage = str($r('app.string.error_not_connected'));
       return;
     }
 
@@ -235,13 +232,13 @@ struct VoicePage {
   /** Get status text based on current state. */
   private getStatusText(): string {
     switch (this.voiceState) {
-      case VoiceState.DISCONNECTED: return 'Tap to connect';
-      case VoiceState.CONNECTING: return 'Connecting...';
-      case VoiceState.CONNECTED: return 'Hold to talk';
-      case VoiceState.LISTENING: return 'Listening...';
-      case VoiceState.PROCESSING: return 'Thinking...';
-      case VoiceState.SPEAKING: return 'Speaking...';
-      case VoiceState.ERROR: return 'Error occurred';
+      case VoiceState.DISCONNECTED: return str($r('app.string.status_tap_to_connect'));
+      case VoiceState.CONNECTING: return str($r('app.string.status_connecting'));
+      case VoiceState.CONNECTED: return str($r('app.string.status_hold_to_talk'));
+      case VoiceState.LISTENING: return str($r('app.string.status_listening'));
+      case VoiceState.PROCESSING: return str($r('app.string.status_thinking'));
+      case VoiceState.SPEAKING: return str($r('app.string.status_speaking'));
+      case VoiceState.ERROR: return str($r('app.string.status_error'));
       default: return '';
     }
   }

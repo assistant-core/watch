@@ -4,7 +4,8 @@
  *
  * ArkTS requires explicit class/interface types for all object literals.
  */
-import { HelloAudioParams } from '../models/VoiceModels';
+import BuildProfile from 'BuildProfile';
+import { Features, HelloAudioParams, HelloMessage } from '../models/VoiceModels';
 
 /** Audio capture/playback parameters. */
 export class AudioConfig {
@@ -20,9 +21,8 @@ export class AudioConfig {
 
 /** Server connection settings. */
 export class ServerConfig {
-  // Set via build config or discovery; fallback to localhost for local dev.
-  // In production, override with actual server URL.
-  static readonly BASE_URL: string = 'http://localhost:7007';
+  /** Per build mode, from entry/build-profile.json5. */
+  static readonly BASE_URL: string = BuildProfile.BASE_URL;
   static readonly SESSION_TOKEN_PATH: string = '/voice/device-session-token';
   static readonly RECONNECT_ATTEMPTS: number = 3;
   static readonly RECONNECT_DELAY_MS: number = 2000;
@@ -59,4 +59,15 @@ export function getDefaultAudioParams(): HelloAudioParams {
     output_format: AudioConfig.OUTPUT_FORMAT,
   };
   return params;
+}
+
+/** The hello the watch sends once the WebSocket opens. */
+export function buildHello(): HelloMessage {
+  const features: Features = { mcp: false, contract: CONTRACT_VERSION };
+  const hello: HelloMessage = {
+    type: 'hello',
+    audio_params: getDefaultAudioParams(),
+    features: features,
+  };
+  return hello;
 }
