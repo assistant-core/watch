@@ -1,0 +1,34 @@
+# protocol/ must match the server's watch contract. The server repo changes
+# on its own schedule, so this also runs daily, not only on our pushes.
+name: contract
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Read-only deploy key on vectornguyen76/assistant-platform.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vectornguyen76/assistant-platform
+          ssh-key: ${{ secrets.PLATFORM_DEPLOY_KEY }}
+          path: assistant-platform
+          sparse-checkout: assistant-server/docs/voice/watch.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - run: python3 protocol/sync.py assistant-platform --check
