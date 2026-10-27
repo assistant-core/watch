@@ -1,96 +1,40 @@
-# Assistant Watch — Wearable Voice Client
+# Assistant Watch
 
-AI voice assistant client cho smartwatch, kết nối tới `assistant-server` qua WebSocket protocol. Hỗ trợ nhiều nền tảng watch OS.
+Client giọng nói cho đồng hồ thông minh, kết nối tới `assistant-server` qua `/voice/ws`. Mỗi hệ điều hành đồng hồ có một thư mục riêng; mọi app dùng chung một contract.
 
-## Architecture
+## Platforms
 
-```
-Watch App ←WebSocket→ assistant-server (/voice/ws)
-```
+| Platform      | Thư mục                    | Trạng thái      | Thiết bị                          |
+| ------------- | -------------------------- | --------------- | --------------------------------- |
+| **HarmonyOS** | [`harmonyos/`](harmonyos/) | Đang phát triển | Huawei Watch GT6, Watch Fit 3     |
+| **Wear OS**   | `wearos/`                  | Kế hoạch        | Samsung Galaxy Watch, Pixel Watch |
+| **watchOS**   | —                          | Cần spike       | Apple Watch                       |
 
-Tất cả platform implementations chia sẻ chung:
+## Contract
 
-- **Protocol**: WebSocket (JSON control + binary audio)
-- **Auth**: RFC 8628 device pairing (code entered in the web app), device credential instead of JWT
-- **Audio**: PCM input (16kHz, mono, 16-bit) → OPUS output (TTS)
+Server là nguồn chuẩn: `assistant-server/docs/voice/watch.md` trong repo `assistant-platform`. Bản sao nằm ở [`protocol/CONTRACT.md`](protocol/CONTRACT.md), còn các ví dụ JSON nằm ở [`protocol/fixtures/`](protocol/fixtures/) để test của client đọc.
 
-## Supported Platforms
+Đồng bộ lại sau mỗi lần contract đổi:
 
-| Platform      | Directory                    | Status     | Device                            |
-| ------------- | ---------------------------- | ---------- | --------------------------------- |
-| **HarmonyOS** | [`harmony-os/`](harmony-os/) | ✅ Active  | Huawei Watch GT6, Watch Fit 3     |
-| **Wear OS**   | `wear-os/`                   | 🔜 Planned | Samsung Galaxy Watch, Pixel Watch |
-| **watchOS**   | `watch-os/`                  | 🔜 Planned | Apple Watch                       |
-
-> Mỗi platform có folder riêng với README chi tiết về setup, build, và deploy.
-
-## Shared Protocol
-
-Tất cả watch clients sử dụng chung WebSocket protocol với `assistant-web`:
-
-| Direction       | Format | Content                                 |
-| --------------- | ------ | --------------------------------------- |
-| Client → Server | JSON   | `hello`, `listen` (start/stop), `abort` |
-| Client → Server | Binary | PCM audio frames (16kHz, mono, 16-bit)  |
-| Server → Client | JSON   | `hello`, `stt`, `llm`, `tts`, `error`   |
-| Server → Client | Binary | OPUS audio frames (TTS)                 |
-
-## Shared Auth Flow
-
-Tất cả watch clients dùng chung luồng ghép đôi theo RFC 8628 (Device Authorization Grant):
-
-1. Watch gọi `POST /device/pair/init` → nhận `device_code` (bí mật, chỉ watch giữ) và `user_code` 8 chữ cái, hiển thị dạng `XXXX-XXXX`
-2. Chủ watch nhập mã trong **Web App → Settings → Devices**; watch được gán cho chính người đó và assistant đang mở
-3. Watch gọi `POST /device/pair/token {device_code}` mỗi `interval` giây: nhận `400 {"error": "authorization_pending"}` cho tới khi mã được nhập, sau đó nhận `{device_id, device_secret, assistant_id}` đúng một lần; các lần sau nhận `expired_token`
-4. Watch lưu `device_id` + `device_secret`; lần launch tiếp theo bỏ qua bước ghép đôi
-
-Watch không bao giờ nhận token tài khoản (JWT). Mỗi lần nói chuyện, watch đổi credential của device lấy voice token:
-
-```
-Watch → POST /voice/device-session-token (Device-Id, Device-Secret) → voice token
-Watch → WS /voice/ws?from=watch&device-id=xxx&assistant-id=yyy → authenticated connection
+```bash
+python3 protocol/sync.py ../assistant-platform
 ```
 
-`401` nghĩa là chủ đã xóa watch: app xóa credential và quay lại màn hình ghép đôi. Mỗi lần ghép đôi tạo một device mới.
+Tóm tắt:
 
-Hỗ trợ **multiple watches per user** — mỗi watch connect độc lập.
+1. **Ghép đôi** (RFC 8628): `POST /device/pair/init` → watch hiện `user_code`, chủ nhập mã ở Settings → Devices trên trang assistant → watch hỏi `POST /device/pair/token` theo `interval` và nhận `device_id` + `device_secret` đúng một lần.
+2. **Voice token**: `POST /voice/device-session-token` với header `Device-Id`/`Device-Secret`. `401` thì ghép đôi lại.
+3. **Voice**: `WS /voice/ws?from=watch&device-id=…&assistant-id=…`. `hello` gửi `output_format: "pcm"` nếu đồng hồ không giải mã được Opus, và `features.contract: 1`.
 
-## Project Structure
+## Cấu trúc
 
 ```
-assistant-watch/
-├── README.md                  # This file — overview
-├── docs/
-│   └── watch_assistant_research.md  # Market research & architecture patterns
-├── harmony-os/                # HarmonyOS implementation (ArkTS)
-│   ├── README.md
-│   └── entry/src/main/ets/
-│       ├── config/
-│       ├── models/
-│       ├── services/
-│       └── pages/
-├── wear-os/                   # (Planned) Wear OS implementation (Kotlin)
-└── watch-os/                  # (Planned) watchOS implementation (Swift)
+protocol/      Bản sao contract + fixtures, sync.py
+harmonyos/     App HarmonyOS (ArkTS)
+wearos/        App Wear OS (Kotlin, sắp có)
+docs/          Nghiên cứu thị trường và nền tảng
 ```
-
-## Roadmap
-
-### Core Features
-
-- [x] WebSocket voice streaming (PCM in / OPUS out)
-- [x] Code-based device pairing
-- [x] Device-specific voice auth (device credential, no account token)
-- [x] Device metadata collection during pairing
-- [ ] OPUS encode/decode on client (reduce bandwidth)
-- [ ] Wake word detection
-- [ ] IoT device control from watch
-
-### Platform Expansion
-
-- [x] HarmonyOS (Huawei Watch)
-- [ ] Wear OS (Samsung, Pixel, etc.)
-- [ ] watchOS (Apple Watch)
 
 ## Docs
 
-- [Market Research — AI Assistants on Smartwatches](docs/watch_assistant_research.md)
+- [Nghiên cứu: trợ lý AI trên đồng hồ](docs/research.md)

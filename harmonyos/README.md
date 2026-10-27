@@ -23,7 +23,7 @@ Watch App ←WebSocket→ assistant-server (/voice/ws)
 ## Project Structure
 
 ```
-harmony-os/entry/src/main/ets/
+harmonyos/entry/src/main/ets/
 ├── config/
 │   └── VoiceConfig.ets         # Audio params, server URL, auth config
 ├── models/
@@ -98,7 +98,7 @@ This supports **multiple watches per user** — each watch connects independentl
 
 ### Build & Run
 
-1. Open `harmony-os/` directory in DevEco Studio
+1. Open `harmonyos/` directory in DevEco Studio
 2. Connect watch device or start emulator
 3. Click **Run** (▶)
 
