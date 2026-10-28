@@ -1,4 +1,4 @@
-<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 7d3ccfe6 by protocol/sync.py. Edit the server copy, then sync. -->
+<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 082b68cf by protocol/sync.py. Edit the server copy, then sync. -->
 
 # Watch Client Contract
 
@@ -150,7 +150,7 @@ Content-Type: application/json
 
 | Field                 | Watch value                                                                                          |
 | --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `mode`                | `standard`                                                                                           |
+| `mode`                | `standard`. Devices run standard voice only; any other value returns `422`                           |
 | `turn_detection`      | `manual` for hold to talk, `server_vad` for tap to talk (see [Turns](#turns))                        |
 | `input_audio_format`  | `pcm_s16le` at `16000`, mono                                                                         |
 | `output_audio_format` | `pcm_s16le` at `16000`, or `opus` at `24000` when the watch decodes Opus. Play at the rate asked for |
