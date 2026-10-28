@@ -135,6 +135,10 @@
     {
       "name": "error_out_of_credits",
       "value": "Out of credits"
+    },
+    {
+      "name": "error_not_heard",
+      "value": "Didn't catch that. Try again."
     }
   ]
 }

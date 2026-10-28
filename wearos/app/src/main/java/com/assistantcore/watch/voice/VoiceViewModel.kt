@@ -13,16 +13,15 @@ import com.assistantcore.watch.audio.ReplyPlayer
 import com.assistantcore.watch.audio.hasOpusDecoder
 import com.assistantcore.watch.net.SocketEvent
 import com.assistantcore.watch.net.VoiceSocket
+import com.assistantcore.watch.protocol.ClientEvent
+import com.assistantcore.watch.protocol.INPUT_AUDIO_START
 import com.assistantcore.watch.protocol.OutputFormat
-import com.assistantcore.watch.protocol.ServerMessage
-import com.assistantcore.watch.protocol.SessionTokenResult
+import com.assistantcore.watch.protocol.RESPONSE_CANCEL
+import com.assistantcore.watch.protocol.ServerEvent
+import com.assistantcore.watch.protocol.VoiceSessionResult
 import com.assistantcore.watch.protocol.WireJson
-import com.assistantcore.watch.protocol.abort
-import com.assistantcore.watch.protocol.hello
-import com.assistantcore.watch.protocol.listenStart
-import com.assistantcore.watch.protocol.listenStop
-import com.assistantcore.watch.protocol.parseServerMessage
-import com.assistantcore.watch.protocol.replyFormat
+import com.assistantcore.watch.protocol.parseServerEvent
+import com.assistantcore.watch.protocol.voiceSessionRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,14 +48,16 @@ private const val LISTEN_LIMIT_MS = 15_000L
 // No reply at all; tool calls can take a while.
 private const val REPLY_LIMIT_MS = 60_000L
 
-// Close an unused socket well before the server's 120 s idle goodbye,
-// which would otherwise speak on the user's wrist.
+// The session grant and the socket's session.start.
+private const val CONNECT_LIMIT_MS = 15_000L
+
+// Hang up an unused session well before the server's two-minute idle timeout.
 private const val LINGER_MS = 30_000L
 
 /**
- * Tap to talk, one turn at a time. A tap opens the socket if needed and
- * streams the mic in `auto` mode until the server hears the end of speech;
- * the reply plays, then the watch is idle again.
+ * Tap to talk, one turn at a time, over a `/v1/voice` session in `auto` turn
+ * detection. A tap opens the session if needed and streams the mic until the
+ * server hears the end of speech; the reply plays, then the watch is idle again.
  */
 class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(VoiceUiState())
@@ -67,15 +68,21 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
 
     private var socket: VoiceSocket? = null
     private var socketJob: Job? = null
-    private var sessionId: String? = null
-    private var reply: Pair<OutputFormat, Int>? = null
+    private var output: OutputFormat? = null
     private var opusFailed = false
 
-    // Listen as soon as the server's hello arrives.
-    private var listenOnHello = false
+    // session.created arrived and input is open: a turn only streams the mic.
+    private var ready = false
 
-    // The user ended this turn: drop whatever the server still sends for it.
-    private var aborted = false
+    // Listen as soon as the session is ready.
+    private var listenOnReady = false
+
+    // The response this turn plays; events of any other are dropped.
+    private var response: String? = null
+
+    // The user cancelled a turn before its response.created arrived.
+    private var cancelNextResponse = false
+    private var responseDone = false
     private var player: ReplyPlayer? = null
     private var inReply = false
     private var watchdog: Job? = null
@@ -84,15 +91,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     private val phase get() = _state.value.phase
 
     fun onTap() {
-        when (phase) {
-            Phase.Idle -> startTurn()
-            Phase.Connecting -> {
-                closeSocket()
-                endTurn()
-            }
-            Phase.Listening -> stopListening()
-            Phase.Thinking, Phase.Speaking -> abortTurn()
-        }
+        if (phase == Phase.Idle) startTurn() else abortTurn()
     }
 
     fun onMicDenied() {
@@ -121,17 +120,18 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     private fun startTurn() {
         linger?.cancel()
         _state.value = VoiceUiState(phase = Phase.Connecting)
-        aborted = false
+        response = null
+        responseDone = false
         container.audio.requestFocus(onLost = ::onFocusLost)
-        listenOnHello = true
+        listenOnReady = true
         when {
-            reply != null -> beginListening()
+            ready -> beginListening()
             socket == null -> connect()
         }
     }
 
     private fun beginListening() {
-        listenOnHello = false
+        listenOnReady = false
         val s = socket ?: return
         if (ContextCompat.checkSelfPermission(container.context, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
@@ -139,21 +139,12 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
             endTurn(R.string.error_mic_permission)
             return
         }
-        // listen start first: the server clears its audio buffer on it.
-        s.send(WireJson.encodeToString(listenStart(sessionId)))
         if (!recorder.start { s.send(it) }) {
-            abortTurn(R.string.error_mic_unavailable)
+            endTurn(R.string.error_mic_unavailable)
             return
         }
         _state.update { it.copy(phase = Phase.Listening) }
-        startWatchdog(LISTEN_LIMIT_MS) { stopListening() }
-    }
-
-    /** The user is done talking (or the listen limit hit): send what we have. */
-    private fun stopListening() {
-        recorder.stop()
-        socket?.send(WireJson.encodeToString(listenStop(sessionId)))
-        thinking()
+        startWatchdog(LISTEN_LIMIT_MS) { abortTurn(R.string.error_not_heard) }
     }
 
     private fun thinking() {
@@ -162,15 +153,22 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun abortTurn(@StringRes notice: Int? = null) {
-        aborted = true
-        socket?.send(WireJson.encodeToString(abort(sessionId)))
+        if (phase == Phase.Connecting || phase == Phase.Listening) {
+            // `auto` takes no commit: speech cut off here would start the next turn.
+            closeSocket()
+        } else {
+            if (response == null) cancelNextResponse = true
+            response = null
+            send(RESPONSE_CANCEL)
+        }
         endTurn(notice)
     }
 
     private fun endTurn(@StringRes notice: Int? = null) {
-        listenOnHello = false
+        listenOnReady = false
         recorder.stop()
         watchdog?.cancel()
+        response = null
         inReply = false
         player?.cancel()
         player = null
@@ -197,34 +195,42 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    // ── Socket ─────────────────────────────────────────────────
+    // ── Session ────────────────────────────────────────────────
 
     private fun connect() {
-        val output = if (opusDecoder && !opusFailed) OutputFormat.OPUS else OutputFormat.PCM
+        val format = if (opusDecoder && !opusFailed) OutputFormat.OPUS else OutputFormat.PCM
+        startWatchdog(CONNECT_LIMIT_MS) { abortTurn(R.string.error_no_connection) }
         socketJob = viewModelScope.launch {
             val credential = container.credentials.credential.first() ?: return@launch
-            when (val result = container.api.sessionToken(credential)) {
-                is SessionTokenResult.Issued -> {
-                    val s = VoiceSocket(container.http, result.token, credential)
+            when (val result = container.api.voiceSession(credential, voiceSessionRequest(format))) {
+                is VoiceSessionResult.Granted -> {
+                    val s = VoiceSocket(container.http, result.grant)
                     socket = s
-                    listen(s, output)
+                    output = format
+                    listen(s)
                 }
-                SessionTokenResult.Unpaired -> forget()
-                SessionTokenResult.Forbidden -> endTurn(R.string.error_no_access)
-                SessionTokenResult.Failed -> endTurn(R.string.error_no_connection)
+                VoiceSessionResult.Unpaired -> forget()
+                VoiceSessionResult.ServerTooOld -> endTurn(R.string.error_server_too_old)
+                is VoiceSessionResult.Refused -> endTurn(noticeFor(result.code))
+                VoiceSessionResult.Failed -> endTurn(R.string.error_no_connection)
             }
         }
     }
 
-    private suspend fun listen(s: VoiceSocket, output: OutputFormat) {
+    private suspend fun listen(s: VoiceSocket) {
         for (event in s.events) {
             when (event) {
-                SocketEvent.Open -> s.send(WireJson.encodeToString(hello(output)))
-                is SocketEvent.Text -> parseServerMessage(event.text)?.let(::onMessage)
+                // The socket sends session.start itself.
+                SocketEvent.Open -> Unit
+                is SocketEvent.Text -> parseServerEvent(event.text)?.let(::onEvent)
                 is SocketEvent.Binary -> if (inReply) player?.play(event.bytes)
-                is SocketEvent.Closed -> onClosed()
+                is SocketEvent.Closed -> onClosed(event.code)
             }
         }
+    }
+
+    private fun send(event: ClientEvent) {
+        socket?.send(WireJson.encodeToString(event))
     }
 
     private fun closeSocket() {
@@ -232,80 +238,94 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
         socketJob?.cancel()
         socketJob = null
         socket?.close()
-        socket = null
-        sessionId = null
-        reply = null
+        resetSession()
     }
 
-    private fun onClosed() {
+    private fun resetSession() {
         socket = null
+        output = null
+        ready = false
+        cancelNextResponse = false
+    }
+
+    private fun onClosed(code: Int?) {
         socketJob = null
-        sessionId = null
-        reply = null
-        if (phase != Phase.Idle) endTurn(_state.value.notice ?: R.string.error_connection_lost)
+        resetSession()
+        when {
+            phase == Phase.Idle -> Unit
+            // The assistant ended the conversation: the reply plays out.
+            code == 1000 && responseDone -> Unit
+            else -> endTurn(_state.value.notice ?: R.string.error_connection_lost)
+        }
     }
 
-    private fun onMessage(message: ServerMessage) {
-        if (aborted && message.type in setOf("stt", "tts", "llm")) return
-        when (message.type) {
-            "hello" -> {
-                val format = replyFormat(message)
-                if (format == null) {
-                    closeSocket()
-                    endTurn(R.string.error_server_too_old)
-                    return
-                }
-                reply = format
-                sessionId = message.sessionId
-                if (listenOnHello) beginListening()
+    private fun onEvent(event: ServerEvent) {
+        val type = event.type
+        if (type.startsWith("output_audio.") || (type.startsWith("response.") && type != "response.created")) {
+            if (event.responseId == null || event.responseId != response) return
+        }
+        when (type) {
+            "session.created" -> {
+                send(INPUT_AUDIO_START)
+                ready = true
+                if (listenOnReady) beginListening()
             }
-            "stt" -> {
+            "input_audio.speech_stopped" -> {
                 // Stop the uplink now: a watch speaker sits millimetres from its
                 // mic, and the server would hear the reply as the user barging in.
                 recorder.stop()
-                _state.update { it.copy(heard = message.text.orEmpty()) }
                 if (phase == Phase.Listening) thinking()
             }
-            "tts" -> onTts(message)
-            "llm" -> if (message.emotion == null && !message.text.isNullOrBlank()) {
-                _state.update { it.copy(reply = message.text) }
-                // A reply with nothing to speak ends the turn here.
-                if (phase == Phase.Thinking) endTurn()
+            "transcript.completed" -> _state.update { it.copy(heard = event.transcript.orEmpty()) }
+            "response.created" -> when {
+                cancelNextResponse -> {
+                    // The cancel may have come before the server had a response to cancel.
+                    cancelNextResponse = false
+                    send(RESPONSE_CANCEL)
+                }
+                phase == Phase.Listening || phase == Phase.Thinking -> response = event.responseId
             }
-            "error" -> onError(message.code)
+            "output_audio.started" -> onAudioStarted()
+            "output_audio.sentence_start" -> event.text?.takeIf { it.isNotBlank() }?.let { text ->
+                _state.update { it.copy(reply = if (it.reply.isEmpty()) text else "${it.reply} $text") }
+            }
+            "output_audio.stopped" -> inReply = false
+            "response.completed" -> onCompleted(event)
+            "error" -> onError(event.error?.code)
         }
     }
 
-    private fun onTts(message: ServerMessage) {
-        when (message.state) {
-            "start" -> {
-                if (phase != Phase.Listening && phase != Phase.Thinking) return
-                recorder.stop()
-                watchdog?.cancel()
-                inReply = true
-                player?.cancel()
-                player = startPlayer()
-                _state.update { it.copy(phase = Phase.Speaking, reply = "") }
-            }
-            "sentence_start" -> message.text?.takeIf { it.isNotBlank() }?.let { text ->
-                _state.update { it.copy(reply = if (it.reply.isEmpty()) text else "${it.reply} $text") }
-            }
-            "stop" -> {
-                inReply = false
-                val p = player
-                if (p != null) p.finish() else if (phase == Phase.Speaking) endTurn()
-            }
+    private fun onAudioStarted() {
+        recorder.stop()
+        watchdog?.cancel()
+        inReply = true
+        // Music after the speech is a second block of the same reply, on the same player.
+        if (phase != Phase.Speaking) {
+            player = startPlayer()
+            _state.update { it.copy(phase = Phase.Speaking, reply = "") }
         }
+    }
+
+    private fun onCompleted(event: ServerEvent) {
+        response = null
+        responseDone = true
+        inReply = false
+        if (phase == Phase.Idle) return
+        event.text?.takeIf { it.isNotBlank() && _state.value.reply.isEmpty() }?.let { text ->
+            _state.update { it.copy(reply = text) }
+        }
+        // The turn ends once the reply has played out; with nothing to play, now.
+        player?.finish() ?: endTurn()
     }
 
     /** A player for this reply, or null when the watch has nowhere to play it (text only). */
     private fun startPlayer(): ReplyPlayer? {
-        val (format, rate) = reply ?: return null
+        val format = output ?: return null
         if (!container.audio.canPlay()) return null
         lateinit var p: ReplyPlayer
         p = ReplyPlayer(
             format,
-            rate,
+            format.sampleRate,
             onDone = {
                 viewModelScope.launch {
                     if (player === p) {
@@ -329,17 +349,29 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun onError(code: String?) {
         when (code) {
-            "device_not_bound" -> forget()
-            "unauthorized" -> {
-                // A fresh token comes with the next connect.
+            "INVALID_SESSION_TOKEN" -> {
                 closeSocket()
                 endTurn(R.string.error_session_expired)
             }
-            "voice_disabled" -> endTurn(R.string.error_voice_disabled)
-            "voice_config_unavailable" -> endTurn(R.string.error_voice_unavailable)
-            "insufficient_credits" -> endTurn(R.string.error_out_of_credits)
-            "empty_transcription", "voice_asr_failed" -> endTurn(R.string.error_not_heard)
-            else -> if (phase != Phase.Idle) endTurn(R.string.error_unknown)
+            // On ASSISTANT_ACCESS_DENIED the next grant tells: a 401 there means pair again.
+            "ASSISTANT_ACCESS_DENIED", "VOICE_DISABLED", "ASSISTANT_INACTIVE" -> {
+                closeSocket()
+                endTurn(noticeFor(code))
+            }
+            // The session ended quietly; the next tap opens another.
+            "IDLE_TIMEOUT" -> Unit
+            else -> if (phase != Phase.Idle) endTurn(noticeFor(code))
         }
     }
+}
+
+/** What to tell the user about an error code from the server. */
+@StringRes
+private fun noticeFor(code: String?): Int = when (code) {
+    "ASSISTANT_ACCESS_DENIED" -> R.string.error_no_access
+    "VOICE_DISABLED" -> R.string.error_voice_disabled
+    "ASSISTANT_INACTIVE", "UPSTREAM_UNAVAILABLE" -> R.string.error_voice_unavailable
+    "INSUFFICIENT_CREDITS" -> R.string.error_out_of_credits
+    "NO_SPEECH" -> R.string.error_not_heard
+    else -> R.string.error_unknown
 }

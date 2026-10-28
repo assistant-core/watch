@@ -135,6 +135,10 @@
     {
       "name": "error_out_of_credits",
       "value": "Đã hết credit"
+    },
+    {
+      "name": "error_not_heard",
+      "value": "Chưa nghe rõ. Thử lại nhé."
     }
   ]
 }

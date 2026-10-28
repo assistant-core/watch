@@ -23,8 +23,8 @@ python3 protocol/sync.py ../assistant-platform
 Tóm tắt:
 
 1. **Ghép đôi** (RFC 8628): `POST /device/pair/init` → watch hiện `user_code`, chủ nhập mã ở Settings → Devices trên trang assistant → watch hỏi `POST /device/pair/token` theo `interval` và nhận `device_id` + `device_secret` đúng một lần.
-2. **Voice token**: `POST /voice/device-session-token` với header `Device-Id`/`Device-Secret`. `401` thì ghép đôi lại.
-3. **Voice**: `WS /voice/ws?from=watch&device-id=…&assistant-id=…`. `hello` gửi `output_format: "pcm"` nếu đồng hồ không giải mã được Opus, và `features.contract: 1`.
+2. **Phiên voice**: `POST /voice/device-sessions` với header `Device-Id`/`Device-Secret` và body chọn `turn_detection` + định dạng âm thanh (PCM, hoặc Opus nếu đồng hồ giải mã được). `401` thì ghép đôi lại.
+3. **Voice**: mở `websocket_url` (`/v1/voice`), gửi `session.start` với token dùng một lần, rồi nói theo giao thức `/v1/voice`.
 
 ## Cấu trúc
 

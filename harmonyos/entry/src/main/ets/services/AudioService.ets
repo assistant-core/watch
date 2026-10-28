@@ -1,8 +1,8 @@
 /**
  * Audio service — microphone capture and playback, both PCM16 mono.
  *
- * The app asks the server for PCM output in hello (no Opus decoder on the
- * watch) and plays it at the rate named in the server's hello reply.
+ * The voice session asks for PCM output at 16 kHz (no Opus decoder on the
+ * watch), so replies play at that rate.
  */
 import { audio } from '@kit.AudioKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -19,7 +19,6 @@ export class AudioService {
   private audioRenderer: audio.AudioRenderer | null = null;
   private isCapturing: boolean = false;
   private isPlaying: boolean = false;
-  private playbackRate: number = AudioConfig.SAMPLE_RATE;
   private playbackQueue: Uint8Array[] = [];
   private playbackOffset: number = 0;
   private captureFrame: Uint8Array = new Uint8Array(AudioConfig.FRAME_SAMPLES * 2);
@@ -145,22 +144,12 @@ export class AudioService {
 
   // ── Audio Playback ─────────────────────────────────────────
 
-  /**
-   * Use the sample rate from the server's hello reply. A renderer opened at
-   * another rate is released and reopened on the next frame.
-   */
-  async setPlaybackRate(sampleRate: number): Promise<void> {
-    if (sampleRate === this.playbackRate) return;
-    this.playbackRate = sampleRate;
-    await this.releaseRenderer();
-  }
-
   /** Initialize the audio renderer (speaker), fed from the frame queue. */
   async initRenderer(): Promise<boolean> {
     try {
       const audioStreamInfo: audio.AudioStreamInfo = {
-        samplingRate: this.playbackRate === 24000 ?
-          audio.AudioSamplingRate.SAMPLE_RATE_24000 : audio.AudioSamplingRate.SAMPLE_RATE_16000,
+        // The voice session asks for replies in PCM at AudioConfig.SAMPLE_RATE.
+        samplingRate: audio.AudioSamplingRate.SAMPLE_RATE_16000,
         channels: audio.AudioChannel.CHANNEL_1,
         sampleFormat: audio.AudioSampleFormat.SAMPLE_FORMAT_S16LE,
         encodingType: audio.AudioEncodingType.ENCODING_TYPE_RAW,
@@ -178,7 +167,7 @@ export class AudioService {
 
       this.audioRenderer = await audio.createAudioRenderer(audioRendererOptions);
       this.audioRenderer.on('writeData', (buffer: ArrayBuffer) => this.fillPlayback(buffer));
-      hilog.info(DOMAIN, TAG, 'AudioRenderer initialized at %{public}d Hz', this.playbackRate);
+      hilog.info(DOMAIN, TAG, 'AudioRenderer initialized at %{public}d Hz', AudioConfig.SAMPLE_RATE);
       return true;
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'Failed to init renderer: %{public}s', JSON.stringify(err));

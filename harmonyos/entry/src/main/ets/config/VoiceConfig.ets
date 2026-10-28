@@ -5,7 +5,7 @@
  * ArkTS requires explicit class/interface types for all object literals.
  */
 import BuildProfile from 'BuildProfile';
-import { Features, HelloAudioParams, HelloMessage } from '../models/VoiceModels';
+import { AudioFormat, VoiceSessionRequest } from '../models/VoiceModels';
 
 /** Audio capture/playback parameters. */
 export class AudioConfig {
@@ -13,9 +13,8 @@ export class AudioConfig {
   static readonly CHANNELS: number = 1;
   static readonly FRAME_DURATION_MS: number = 60;
   static readonly FRAME_SAMPLES: number = 960;
-  static readonly FORMAT: string = 'pcm';
-  /** No Opus decoder on the watch, so the server sends raw PCM16. */
-  static readonly OUTPUT_FORMAT: string = 'pcm';
+  /** PCM16 little-endian both ways: no Opus decoder on the watch. */
+  static readonly CODEC: string = 'pcm_s16le';
   static readonly BITS_PER_SAMPLE: number = 16;
 }
 
@@ -23,7 +22,7 @@ export class AudioConfig {
 export class ServerConfig {
   /** Per build mode, from entry/build-profile.json5. */
   static readonly BASE_URL: string = BuildProfile.BASE_URL;
-  static readonly SESSION_TOKEN_PATH: string = '/voice/device-session-token';
+  static readonly VOICE_SESSION_PATH: string = '/voice/device-sessions';
   static readonly RECONNECT_ATTEMPTS: number = 3;
   static readonly RECONNECT_DELAY_MS: number = 2000;
   static readonly CONNECTION_TIMEOUT_MS: number = 10000;
@@ -46,28 +45,23 @@ export class AuthConfig {
   }
 }
 
-/** Watch contract version (assistant-server docs/voice/watch.md, protocol/CONTRACT.md). */
-export const CONTRACT_VERSION: number = 1;
-
-/** Build default audio_params for the WebSocket hello message. */
-export function getDefaultAudioParams(): HelloAudioParams {
-  const params: HelloAudioParams = {
-    format: AudioConfig.FORMAT,
-    sample_rate: AudioConfig.SAMPLE_RATE,
+/** PCM16 mono at 16 kHz, the format of the microphone and of replies. */
+export function pcmFormat(): AudioFormat {
+  const format: AudioFormat = {
+    codec: AudioConfig.CODEC,
+    sample_rate_hz: AudioConfig.SAMPLE_RATE,
     channels: AudioConfig.CHANNELS,
-    frame_duration: AudioConfig.FRAME_DURATION_MS,
-    output_format: AudioConfig.OUTPUT_FORMAT,
   };
-  return params;
+  return format;
 }
 
-/** The hello the watch sends once the WebSocket opens. */
-export function buildHello(): HelloMessage {
-  const features: Features = { mcp: false, contract: CONTRACT_VERSION };
-  const hello: HelloMessage = {
-    type: 'hello',
-    audio_params: getDefaultAudioParams(),
-    features: features,
+/** Hold to talk: the watch ends each turn itself (`manual`). */
+export function buildSessionRequest(): VoiceSessionRequest {
+  const request: VoiceSessionRequest = {
+    mode: 'standard',
+    turn_detection: 'manual',
+    input_audio_format: pcmFormat(),
+    output_audio_format: pcmFormat(),
   };
-  return hello;
+  return request;
 }

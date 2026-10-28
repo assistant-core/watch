@@ -48,8 +48,8 @@ internal fun startOpusDecoder(sampleRate: Int): MediaCodec {
 }
 
 /**
- * Plays one spoken reply, the frames between `tts start` and `tts stop`,
- * on its own thread. Build a new one for every reply.
+ * Plays one reply, the frames of its `output_audio.started` … `stopped`
+ * blocks, on its own thread. Build a new one for every reply.
  *
  * [onDone] runs on the player thread once the last sample has played or the
  * reply was cancelled; [onFailed] runs there if the audio can't be decoded or played.

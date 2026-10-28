@@ -1,0 +1,14 @@
+{
+  "mode": "standard",
+  "turn_detection": "manual",
+  "input_audio_format": {
+    "codec": "pcm_s16le",
+    "sample_rate_hz": 16000,
+    "channels": 1
+  },
+  "output_audio_format": {
+    "codec": "pcm_s16le",
+    "sample_rate_hz": 16000,
+    "channels": 1
+  }
+}

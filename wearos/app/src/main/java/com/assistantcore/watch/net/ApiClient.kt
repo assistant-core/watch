@@ -5,10 +5,11 @@ import com.assistantcore.watch.protocol.PairInitRequest
 import com.assistantcore.watch.protocol.PairInitResponse
 import com.assistantcore.watch.protocol.PairTokenRequest
 import com.assistantcore.watch.protocol.PairTokenResult
-import com.assistantcore.watch.protocol.SessionTokenResult
+import com.assistantcore.watch.protocol.VoiceSessionRequest
+import com.assistantcore.watch.protocol.VoiceSessionResult
 import com.assistantcore.watch.protocol.WireJson
 import com.assistantcore.watch.protocol.parsePairToken
-import com.assistantcore.watch.protocol.parseSessionToken
+import com.assistantcore.watch.protocol.parseVoiceSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -21,7 +22,7 @@ import java.io.IOException
 
 private val JSON_TYPE = "application/json".toMediaType()
 
-/** The REST half of the watch contract: pairing and voice tokens. */
+/** The REST half of the watch contract: pairing and voice sessions. */
 class ApiClient(private val baseUrl: String, private val http: OkHttpClient) {
 
     /** Start pairing, or null if the server could not be reached. */
@@ -41,15 +42,15 @@ class ApiClient(private val baseUrl: String, private val http: OkHttpClient) {
         return parsePairToken(status, body)
     }
 
-    suspend fun sessionToken(credential: DeviceCredential): SessionTokenResult {
+    suspend fun voiceSession(credential: DeviceCredential, options: VoiceSessionRequest): VoiceSessionResult {
         val request = Request.Builder()
-            .url("$baseUrl/voice/device-session-token")
+            .url("$baseUrl/voice/device-sessions")
             .header("Device-Id", credential.deviceId)
             .header("Device-Secret", credential.deviceSecret)
-            .post(ByteArray(0).toRequestBody(null))
+            .post(WireJson.encodeToString(options).toRequestBody(JSON_TYPE))
             .build()
-        val (status, body) = execute(request) ?: return SessionTokenResult.Failed
-        return parseSessionToken(status, body)
+        val (status, body) = execute(request) ?: return VoiceSessionResult.Failed
+        return parseVoiceSession(status, body)
     }
 
     private suspend fun post(path: String, json: String): Pair<Int, String?>? =
