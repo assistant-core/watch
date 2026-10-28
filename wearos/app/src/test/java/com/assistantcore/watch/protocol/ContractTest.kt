@@ -20,7 +20,7 @@ class ContractTest {
 
     @Test
     fun `voice session asks for tap to talk and PCM`() {
-        val expected = tree(fixture("voice_session_request")).jsonObject + ("turn_detection" to JsonPrimitive("auto"))
+        val expected = tree(fixture("voice_session_request")).jsonObject + ("turn_detection" to JsonPrimitive("server_vad"))
         assertEquals(JsonObject(expected), tree(WireJson.encodeToString(voiceSessionRequest(OutputFormat.PCM))))
     }
 

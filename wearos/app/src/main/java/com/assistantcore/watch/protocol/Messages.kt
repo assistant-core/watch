@@ -100,10 +100,10 @@ data class VoiceSessionRequest(
     @SerialName("output_audio_format") val outputAudioFormat: AudioFormat,
 )
 
-/** Tap to talk: the server hears where each turn ends (`auto`). */
+/** Tap to talk: the server hears where each turn ends (`server_vad`). */
 fun voiceSessionRequest(output: OutputFormat) = VoiceSessionRequest(
     mode = "standard",
-    turnDetection = "auto",
+    turnDetection = "server_vad",
     inputAudioFormat = AudioFormat("pcm_s16le", UPLINK_SAMPLE_RATE, channels = 1),
     outputAudioFormat = output.audioFormat,
 )
@@ -155,7 +155,7 @@ data class ClientEvent(val type: String, val token: String? = null)
 /** The first message on the socket. */
 fun sessionStart(token: String) = ClientEvent("session.start", token)
 
-/** In `auto`, sent once per session: input then stays open. */
+/** In `server_vad`, sent once per session: input then stays open. */
 val INPUT_AUDIO_START = ClientEvent("input_audio.start")
 
 val RESPONSE_CANCEL = ClientEvent("response.cancel")

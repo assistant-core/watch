@@ -55,7 +55,7 @@ private const val CONNECT_LIMIT_MS = 15_000L
 private const val LINGER_MS = 30_000L
 
 /**
- * Tap to talk, one turn at a time, over a `/v1/voice` session in `auto` turn
+ * Tap to talk, one turn at a time, over a `/v1/voice` session in `server_vad` turn
  * detection. A tap opens the session if needed and streams the mic until the
  * server hears the end of speech; the reply plays, then the watch is idle again.
  */
@@ -154,7 +154,7 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun abortTurn(@StringRes notice: Int? = null) {
         if (phase == Phase.Connecting || phase == Phase.Listening) {
-            // `auto` takes no commit: speech cut off here would start the next turn.
+            // `server_vad` takes no commit: speech cut off here would start the next turn.
             closeSocket()
         } else {
             if (response == null) cancelNextResponse = true

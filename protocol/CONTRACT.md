@@ -1,4 +1,4 @@
-<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ af3fa3b0 by protocol/sync.py. Edit the server copy, then sync. -->
+<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 7d3ccfe6 by protocol/sync.py. Edit the server copy, then sync. -->
 
 # Watch Client Contract
 
@@ -151,7 +151,7 @@ Content-Type: application/json
 | Field                 | Watch value                                                                                          |
 | --------------------- | ---------------------------------------------------------------------------------------------------- |
 | `mode`                | `standard`                                                                                           |
-| `turn_detection`      | `manual` for hold to talk, `auto` for tap to talk (see [Turns](#turns))                              |
+| `turn_detection`      | `manual` for hold to talk, `server_vad` for tap to talk (see [Turns](#turns))                        |
 | `input_audio_format`  | `pcm_s16le` at `16000`, mono                                                                         |
 | `output_audio_format` | `pcm_s16le` at `16000`, or `opus` at `24000` when the watch decodes Opus. Play at the rate asked for |
 
@@ -231,7 +231,7 @@ From here the session speaks the [Voice API](https://docs.assistantcore.com/en/d
 
 Always commit a start, even when no audio was sent: an empty commit closes the input with `INVALID_EVENT`, while a start left open makes the next start fail with `INVALID_EVENT_ORDER`.
 
-**Tap to talk** (`auto`): send `input_audio.start` once, after `session.created`. Input stays open for the whole session; the server hears where speech starts and ends. On each tap, stream the microphone. On `input_audio.speech_stopped`, stop it: the speaker sits next to the microphone, and the reply played into it would cancel itself as the user speaking.
+**Tap to talk** (`server_vad`): send `input_audio.start` once, after `session.created`. Input stays open for the whole session; the server hears where speech starts and ends. On each tap, stream the microphone. On `input_audio.speech_stopped`, stop it: the speaker sits next to the microphone, and the reply played into it would cancel itself as the user speaking.
 
 <!-- example: speech_stopped -->
 
@@ -239,7 +239,7 @@ Always commit a start, even when no audio was sent: an empty commit closes the i
 { "type": "input_audio.speech_stopped", "sequence": 3 }
 ```
 
-`auto` takes no commit. To drop a turn the user is still speaking, close the session: frames stopped mid-speech would start the next turn.
+`server_vad` takes no commit. To drop a turn the user is still speaking, close the session: frames stopped mid-speech would start the next turn.
 
 ### Replies
 
@@ -325,7 +325,7 @@ This page describes version **2**: the watch's session comes from `POST /voice/d
 
 - Additions (new optional fields, new event types a client ignores) keep the version.
 - A breaking change bumps it. The server keeps serving the old version until the watch apps in the stores have moved on.
-- Version 1 (`POST /voice/device-session-token` and `/voice/ws?from=watch`) was never released in a store and is retired.
+- Version 1 (`POST /voice/device-session-token` and `/voice/ws?from=watch`) was never released in a store and has been removed from the server: `/voice/ws` now serves XiaoZhi devices only.
 
 ## See Also
 
