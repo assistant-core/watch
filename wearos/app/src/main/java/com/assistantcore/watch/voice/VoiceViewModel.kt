@@ -358,6 +358,11 @@ class VoiceViewModel(private val container: AppContainer) : ViewModel() {
                 closeSocket()
                 endTurn(noticeFor(code))
             }
+            // A new session starts a new conversation.
+            "CONTEXT_TOO_LARGE" -> {
+                closeSocket()
+                endTurn(noticeFor(code))
+            }
             // The session ended quietly; the next tap opens another.
             "IDLE_TIMEOUT" -> Unit
             else -> if (phase != Phase.Idle) endTurn(noticeFor(code))
@@ -373,5 +378,6 @@ private fun noticeFor(code: String?): Int = when (code) {
     "ASSISTANT_INACTIVE", "UPSTREAM_UNAVAILABLE" -> R.string.error_voice_unavailable
     "INSUFFICIENT_CREDITS" -> R.string.error_out_of_credits
     "NO_SPEECH" -> R.string.error_not_heard
+    "CONTEXT_TOO_LARGE" -> R.string.error_conversation_too_long
     else -> R.string.error_unknown
 }

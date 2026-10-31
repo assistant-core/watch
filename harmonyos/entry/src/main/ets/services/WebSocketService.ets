@@ -64,6 +64,7 @@ function messageFor(code: string, fallback: Resource): string {
     case 'ASSISTANT_INACTIVE':
     case 'UPSTREAM_UNAVAILABLE': return str($r('app.string.error_voice_unavailable'));
     case 'INSUFFICIENT_CREDITS': return str($r('app.string.error_out_of_credits'));
+    case 'CONTEXT_TOO_LARGE': return str($r('app.string.error_conversation_too_long'));
     case 'NO_SPEECH':
     case 'INVALID_EVENT':
     case 'RESPONSE_IN_PROGRESS': return str($r('app.string.error_not_heard'));
@@ -439,8 +440,16 @@ export class WebSocketService {
         hilog.warn(DOMAIN, TAG, 'Server idle timeout, disconnecting');
         this.disconnect();
         break;
+      case 'CONTEXT_TOO_LARGE':
+        // A new session starts a new conversation.
+        if (this.callbacks !== null) {
+          this.callbacks.onError(messageFor(code, $r('app.string.error_unknown')));
+        }
+        this.disconnect();
+        break;
       case 'INSUFFICIENT_CREDITS':
       case 'UPSTREAM_UNAVAILABLE':
+      case 'INTERNAL_SERVER_ERROR':
       case 'NO_SPEECH':
       case 'INVALID_EVENT':
       case 'RESPONSE_IN_PROGRESS':

@@ -139,6 +139,10 @@
     {
       "name": "error_not_heard",
       "value": "Didn't catch that. Try again."
+    },
+    {
+      "name": "error_conversation_too_long",
+      "value": "Conversation too long. Start a new one."
     }
   ]
 }

@@ -33,4 +33,5 @@
     <string name="error_no_reply">Không có phản hồi. Chạm để thử lại.</string>
     <string name="error_playback">Không phát được câu trả lời. Chạm để thử lại.</string>
     <string name="error_unknown">Đã có lỗi. Chạm để thử lại.</string>
+    <string name="error_conversation_too_long">Cuộc trò chuyện quá dài. Chạm để bắt đầu cuộc mới.</string>
 </resources>
