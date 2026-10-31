@@ -5,7 +5,7 @@ AI voice assistant client cho đồng hồ HarmonyOS (Huawei Watch), kết nối
 ## Architecture
 
 ```
-Watch App ←WebSocket→ assistant-server (/voice/ws)
+Watch App ←WebSocket→ assistant-server (/v1/voice)
 ```
 
 **Integration pattern**: Giống `assistant-web` — session-token auth, PCM audio (Phase 1).

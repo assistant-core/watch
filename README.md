@@ -1,6 +1,6 @@
 # Assistant Watch
 
-Client giọng nói cho đồng hồ thông minh, kết nối tới `assistant-server` qua `/voice/ws`. Mỗi hệ điều hành đồng hồ có một thư mục riêng; mọi app dùng chung một contract.
+Client giọng nói cho đồng hồ thông minh, kết nối tới `assistant-server` qua Voice API (`/v1/voice`). Mỗi hệ điều hành đồng hồ có một thư mục riêng; mọi app dùng chung một contract.
 
 ## Platforms
 
