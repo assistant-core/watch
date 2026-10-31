@@ -56,8 +56,8 @@ For multi-step tasks, define how each phase will be verified before calling it d
 
 - The source of truth is `assistant-server/docs/voice/watch.md` in `assistant-platform`. `protocol/CONTRACT.md` and `protocol/fixtures/*.json` are copies: never edit them here. Change the server doc (its examples are tested against the server), then run `python3 protocol/sync.py ../assistant-platform`.
 - CI (`.github/workflows/contract.yml`) runs `sync.py --check` on every push and daily, reading the server repo with the `PLATFORM_DEPLOY_KEY` deploy key.
-- Released watch apps stay installed for months, so the server never breaks them. Additions keep `features.contract`; a breaking change bumps it, and the server keeps serving the old version until store apps have moved on.
-- Every app asks for `output_format: "pcm"` unless it decodes Opus, sends `features.contract`, plays at the `sample_rate` in the hello reply (not the one it asked for), and handles the error codes in the contract.
+- Released watch apps stay installed for months, so the server never breaks them. Additions keep the contract version; a breaking change bumps it, and the server keeps serving the old version until store apps have moved on. Version 2 is `POST /voice/device-sessions` plus `/v1/voice`; version 1 (`/voice/ws?from=watch`) was never released.
+- Every app asks for `pcm_s16le` output unless it decodes Opus, plays at the rate it asked for, ends each turn on `response.completed` after its audio plays out, and handles the error codes in the contract.
 - Each app follows its own platform's best practice for UX, storage and audio; the apps don't have to behave alike. When one platform finds a better way (Wear OS: tap to talk, Opus when a decoder exists), the others may adopt it.
 
 ## HarmonyOS

@@ -5,7 +5,7 @@ App Wear OS (Kotlin, Compose for Wear OS Material 3) nói chuyện với `assist
 ## Cách dùng
 
 1. Mở app lần đầu: đồng hồ hiện mã ghép đôi. Mở trang trợ lý, vào **Cài đặt › Thiết bị** và nhập mã.
-2. **Chạm để nói.** Đồng hồ nghe đến khi bạn ngừng nói (VAD của server, chế độ `auto`), rồi đọc câu trả lời. Chạm lần nữa khi đang nghe để gửi ngay; chạm khi đang trả lời để dừng.
+2. **Chạm để nói.** Đồng hồ nghe đến khi bạn ngừng nói (VAD của server, `turn_detection: server_vad`), rồi đọc câu trả lời. Chạm lần nữa khi đang nghe để gửi ngay; chạm khi đang trả lời để dừng.
 3. Mỗi lượt là một lần chạm. Không có hội thoại rảnh tay hay chạy nền.
 
 ## Cấu trúc
@@ -26,12 +26,12 @@ app/src/androidTest/  Test trên máy: giải mã Opus và phát hết câu tr�
 
 | Chủ đề | Chọn | Lý do |
 | --- | --- | --- |
-| Hội thoại | Chạm để nói, từng lượt, `listen` mode `auto` | Giống trợ lý trên Wear OS; không giữ mic/FGS, đỡ pin |
+| Hội thoại | Chạm để nói, từng lượt, phiên `/v1/voice` với `turn_detection: server_vad`; chạm khi đang nghe là huỷ lượt | Giống trợ lý trên Wear OS; không giữ mic/FGS, đỡ pin |
 | Âm thanh trả lời | Opus nếu máy có decoder `audio/opus` (24 kHz), không thì PCM 16 kHz | Opus ~32 kbps so với PCM ~256 kbps qua Bluetooth proxy của điện thoại |
 | Âm thanh gửi lên | PCM16 16 kHz | ASR của server nhận 16 kHz |
 | Credential | DataStore + `datastore-tink`, khoá AES-GCM bọc bởi Keystore | `EncryptedSharedPreferences` đã deprecated |
 | Backup | Tắt (`allowBackup=false`, `dataExtractionRules` loại trừ hết) | Secret gắn với đồng hồ này |
-| Socket | Mở khi chạm, đóng sau 30 s rảnh hoặc khi app rời màn hình | Server tự nói lời chào tạm biệt sau 120 s rảnh |
+| Socket | Mở khi chạm, đóng sau 30 s rảnh hoặc khi app rời màn hình | Phiên giữ tài nguyên server; server tự đóng sau 120 s rảnh |
 | Không có loa | Chỉ hiện chữ | Nhiều đồng hồ không có loa |
 
 Một lượt nói giữ màn hình sáng; khi app rời màn hình, lượt đó dừng.

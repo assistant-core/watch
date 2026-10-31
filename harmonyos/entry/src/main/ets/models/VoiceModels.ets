@@ -14,67 +14,64 @@ export enum VoiceState {
   ERROR = 'error',
 }
 
-/** Listening mode sent in the listen message. */
-export enum VoiceListenMode {
-  MANUAL = 'manual',
-  AUTO = 'auto',
-  REALTIME = 'realtime',
-}
+// ── Voice session (POST /voice/device-sessions) ─────────────
 
-// ── Shared types ─────────────────────────────────────────────
-
-export interface AudioParams {
-  format: string;
-  sample_rate: number;
+export interface AudioFormat {
+  codec: string;
+  sample_rate_hz: number;
   channels: number;
-  frame_duration: number;
 }
 
-/** audio_params in our hello: what we send, plus the format we want back. */
-export interface HelloAudioParams {
-  format: string;
-  sample_rate: number;
-  channels: number;
-  frame_duration: number;
-  output_format: string;
-}
-
-export interface Features {
-  mcp: boolean;
-  contract: number;
-}
-
-// ── Client → Server messages ─────────────────────────────────
-
-/** Hello handshake sent after WebSocket open. */
-export interface HelloMessage {
-  type: string;
-  audio_params: HelloAudioParams;
-  features: Features;
-}
-
-/** Listen control message (start / stop / detect). */
-export interface ListenMessage {
-  type: string;
-  state: string;
+export interface VoiceSessionRequest {
   mode: string;
-  session_id: string;
-  text: string;
+  turn_detection: string;
+  input_audio_format: AudioFormat;
+  output_audio_format: AudioFormat;
 }
 
-/** Abort message to cancel TTS playback. */
-export interface AbortMessage {
-  type: string;
-  session_id: string;
-  reason: string;
-}
-
-// ── Server → Client messages (parsed via ServerMessage) ──────
-
-/** Session token response from REST API. */
-export interface SessionTokenResponse {
+export interface VoiceSessionGrant {
+  id: string;
+  model: string;
   token: string;
-  expires_in: number;
+  expires_at: string;
   websocket_url: string;
-  assistant_id: string;
+}
+
+/** An error body from the API: `code` says what went wrong. */
+export interface ApiError {
+  code: string;
+  message: string;
+}
+
+// ── /v1/voice events ─────────────────────────────────────────
+
+/** The first event on the socket. */
+export interface SessionStartEvent {
+  type: string;
+  token: string;
+}
+
+/** Any other client event: just its type. */
+export interface ClientEvent {
+  type: string;
+}
+
+export interface VoiceError {
+  code: string;
+  message: string;
+  retryable: boolean;
+}
+
+/** Any server event; fields its type doesn't use are absent. */
+export interface ServerEvent {
+  type: string;
+  sequence: number;
+  session_id: string;
+  conversation_id: string;
+  response_id: string;
+  status: string;
+  text: string;
+  transcript: string;
+  message_id: string;
+  error: VoiceError;
 }

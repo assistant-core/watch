@@ -2,7 +2,7 @@ name: wearos
 
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths: [wearos/**, protocol/fixtures/**, .github/workflows/wearos.yml]
   pull_request:
     paths: [wearos/**, protocol/fixtures/**, .github/workflows/wearos.yml]

@@ -1,8 +1,8 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { buildHello } from '../main/ets/config/VoiceConfig';
+import { buildSessionRequest } from '../main/ets/config/VoiceConfig';
 import { PairingInitResult, parseTokenResponse } from '../main/ets/services/PairingService';
-import { playbackParams, ServerMessage } from '../main/ets/services/WebSocketService';
-import { SessionTokenResponse } from '../main/ets/models/VoiceModels';
+import { clientEvent, errorCode, sessionStart } from '../main/ets/services/WebSocketService';
+import { ServerEvent, VoiceSessionGrant } from '../main/ets/models/VoiceModels';
 import { FIXTURES } from './Fixtures';
 
 function fixture(name: string): string {
@@ -43,29 +43,44 @@ export default function protocolTest() {
   });
 
   describe('voice', () => {
-    it('reads the voice token', 0, () => {
-      const token = JSON.parse(fixture('device_session_token_response')) as SessionTokenResponse;
-      expect(token.token.length > 0).assertTrue();
-      expect(token.websocket_url).assertEqual('wss://api.assistantcore.com/voice/ws?from=watch');
-      expect(token.assistant_id).assertEqual('6a2f9b0e-1c3d-4e5f-8a7b-9c0d1e2f3a4b');
+    it('asks for the session in the contract', 0, () => {
+      expect(JSON.stringify(buildSessionRequest()))
+        .assertEqual(JSON.stringify(JSON.parse(fixture('voice_session_request'))));
     });
 
-    it('sends the hello in the contract', 0, () => {
-      expect(JSON.stringify(buildHello())).assertEqual(JSON.stringify(JSON.parse(fixture('hello_request'))));
+    it('reads the session grant', 0, () => {
+      const grant = JSON.parse(fixture('voice_session_grant')) as VoiceSessionGrant;
+      expect(grant.token.length > 0).assertTrue();
+      expect(grant.websocket_url).assertEqual('wss://api.assistantcore.com/v1/voice');
     });
 
-    it('plays at the rate in the server hello', 0, () => {
-      const hello = JSON.parse(fixture('hello_response')) as ServerMessage;
-      const params = playbackParams(hello);
-      expect(params === null).assertFalse();
-      expect(params?.sample_rate).assertEqual(16000);
-      expect(params?.channels).assertEqual(1);
+    it('reads why a session was refused', 0, () => {
+      expect(errorCode(fixture('voice_session_error'))).assertEqual('VOICE_DISABLED');
+      expect(errorCode('<html>')).assertEqual('');
+      expect(errorCode('{"detail":"Not Found"}')).assertEqual('');
     });
 
-    it('refuses a hello that would send Opus', 0, () => {
-      const hello = JSON.parse(fixture('hello_response')) as ServerMessage;
-      hello.audio_params.format = 'opus';
-      expect(playbackParams(hello) === null).assertTrue();
+    it('sends the events in the contract', 0, () => {
+      expect(JSON.stringify(sessionStart('q8XvA2…')))
+        .assertEqual(JSON.stringify(JSON.parse(fixture('session_start'))));
+      expect(JSON.stringify(clientEvent('input_audio.start')))
+        .assertEqual(JSON.stringify(JSON.parse(fixture('input_audio_start'))));
+      expect(JSON.stringify(clientEvent('input_audio.commit')))
+        .assertEqual(JSON.stringify(JSON.parse(fixture('input_audio_commit'))));
+      expect(JSON.stringify(clientEvent('response.cancel')))
+        .assertEqual(JSON.stringify(JSON.parse(fixture('response_cancel'))));
+    });
+
+    it('reads the server events it acts on', 0, () => {
+      const created = JSON.parse(fixture('session_created')) as ServerEvent;
+      expect(created.session_id).assertEqual('sess_5f0c2a9e8b7d4c3a9e1f2b6d7c8a9e0f');
+      const started = JSON.parse(fixture('output_audio_started')) as ServerEvent;
+      const completed = JSON.parse(fixture('response_completed')) as ServerEvent;
+      expect(completed.response_id).assertEqual(started.response_id);
+      expect(completed.status).assertEqual('completed');
+      expect(completed.message_id.length > 0).assertTrue();
+      const error = JSON.parse(fixture('error_event')) as ServerEvent;
+      expect(error.error.code).assertEqual('NO_SPEECH');
     });
   });
 }

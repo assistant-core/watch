@@ -4,7 +4,7 @@ name: contract
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 1 * * *"
@@ -27,7 +27,11 @@ jobs:
           repository: vectornguyen76/assistant-platform
           ssh-key: ${{ secrets.PLATFORM_DEPLOY_KEY }}
           path: assistant-platform
-          sparse-checkout: assistant-server/docs/voice/watch.md
+          # .gitmodules too: checkout reads it after dropping the key, and the
+          # blob:none clone that sparse-checkout implies would have to fetch it.
+          sparse-checkout: |
+            assistant-server/docs/voice/watch.md
+            /.gitmodules
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

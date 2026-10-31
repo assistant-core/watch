@@ -5,7 +5,7 @@ AI voice assistant client cho đồng hồ HarmonyOS (Huawei Watch), kết nối
 ## Architecture
 
 ```
-Watch App ←WebSocket→ assistant-server (/voice/ws)
+Watch App ←WebSocket→ assistant-server (/v1/voice)
 ```
 
 **Integration pattern**: Giống `assistant-web` — session-token auth, PCM audio (Phase 1).
@@ -27,7 +27,7 @@ harmonyos/entry/src/main/ets/
 ├── common/
 │   └── Strings.ets             # Localized strings outside build()
 ├── config/
-│   └── VoiceConfig.ets         # Audio params, server URL, auth config, hello
+│   └── VoiceConfig.ets         # Audio params, server URL, auth config, session request
 ├── models/
 │   └── VoiceModels.ets         # State enum, protocol message types
 ├── services/
@@ -93,11 +93,11 @@ During pairing, the watch sends device info to the server:
 
 ### Voice Authentication
 
-Each watch trades its device credential for a voice token before connecting:
+Each watch trades its device credential for a single-use voice session before connecting:
 
 ```
-Watch → POST /voice/device-session-token (Device-Id, Device-Secret) → voice token
-Watch → WS /voice/ws?from=watch&device-id=xxx&assistant-id=yyy → authenticated connection
+Watch → POST /voice/device-sessions (Device-Id, Device-Secret, session options) → token, websocket_url
+Watch → WS /v1/voice, session.start with the token → session.created
 ```
 
 A `401` means the owner deleted the watch: the app clears its credential and returns to pairing.
@@ -133,14 +133,14 @@ The command exits 0 even when a test fails: read the result line.
 
 ## Protocol
 
-Uses the same WebSocket protocol as `assistant-web`:
+Uses `/v1/voice`, as `assistant-web` does, with `manual` turns: hold to talk.
 
-| Direction       | Format | Content                                 |
-| --------------- | ------ | --------------------------------------- |
-| Client → Server | JSON   | `hello`, `listen` (start/stop), `abort` |
-| Client → Server | Binary | PCM audio frames (16kHz, mono, 16-bit)  |
-| Server → Client | JSON   | `hello`, `stt`, `llm`, `tts`, `error`   |
-| Server → Client | Binary | PCM16 at the hello `sample_rate` (TTS)  |
+| Direction       | Format | Content                                                                                         |
+| --------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| Client → Server | JSON   | `session.start`, `input_audio.start` (press), `input_audio.commit` (release), `response.cancel` |
+| Client → Server | Binary | PCM audio frames (16 kHz, mono, 16-bit)                                                         |
+| Server → Client | JSON   | `session.created`, `transcript.completed`, `output_audio.*`, `response.completed`, `error`      |
+| Server → Client | Binary | PCM16 at 16 kHz, between `output_audio.started` and `output_audio.stopped`                      |
 
 ## Permissions
 

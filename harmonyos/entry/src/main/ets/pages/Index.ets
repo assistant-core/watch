@@ -20,7 +20,7 @@ import { WebSocketService, WebSocketCallbacks } from '../services/WebSocketServi
 import { AudioService } from '../services/AudioService';
 import { TokenStorage } from '../services/TokenStorage';
 import { PairingService } from '../services/PairingService';
-import { AudioParams, VoiceState, VoiceListenMode } from '../models/VoiceModels';
+import { VoiceState } from '../models/VoiceModels';
 import { AuthConfig } from '../config/VoiceConfig';
 import { str } from '../common/Strings';
 
@@ -110,9 +110,6 @@ struct VoicePage {
       onAudioData: (data: ArrayBuffer) => {
         this.audioService.playAudioData(data);
       },
-      onAudioParams: (params: AudioParams) => {
-        this.audioService.setPlaybackRate(params.sample_rate);
-      },
     };
     this.wsService.setCallbacks(callbacks);
 
@@ -185,12 +182,11 @@ struct VoicePage {
     this.assistantText = '';
     this.errorMessage = '';
 
-    // Start mic capture
-    const started = await this.audioService.startCapture();
-    if (started) {
-      // Tell server we're starting to listen
-      await this.wsService.sendListenStart(VoiceListenMode.MANUAL);
-    }
+    // Talking over a reply stops it here; startInput cancels it on the server.
+    await this.audioService.stopPlayback();
+    // Open the input before the first frame: the server drops frames sent without it.
+    await this.wsService.startInput();
+    await this.audioService.startCapture();
   }
 
   /** PTT button released — stop recording. */
@@ -200,13 +196,13 @@ struct VoicePage {
     // Stop mic capture
     await this.audioService.stopCapture();
 
-    // Tell server we stopped listening
-    await this.wsService.sendListenStop();
+    // Commit every start, even if capture failed: an open input blocks the next one.
+    await this.wsService.commitInput();
   }
 
   /** Abort current speaking. */
   private async handleAbort(): Promise<void> {
-    await this.wsService.sendAbort();
+    await this.wsService.cancelResponse();
     await this.audioService.stopPlayback();
   }
 

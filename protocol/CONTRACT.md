@@ -1,14 +1,14 @@
-<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 1224b721 by protocol/sync.py. Edit the server copy, then sync. -->
+<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 6990f738 by protocol/sync.py. Edit the server copy, then sync. -->
 
 # Watch Client Contract
 
-What a watch app (HarmonyOS, Wear OS, …) needs from the server: pairing, the device credential, voice tokens, and the voice WebSocket. This page is the source of truth for every watch client. The examples marked `<!-- example: … -->` are checked against the server by `tests/unit/voice/test_watch_contract.py`.
+What a watch app (HarmonyOS, Wear OS, …) needs from the server: pairing, the device credential, voice sessions, and the `/v1/voice` WebSocket. This page is the source of truth for every watch client. The examples marked `<!-- example: … -->` are checked against the server by `tests/unit/voice/test_watch_contract.py`.
 
 ## Table of Contents
 
 - [Overview](#overview)
 - [Pairing](#pairing)
-- [Voice Token](#voice-token)
+- [Voice Session](#voice-session)
 - [Voice WebSocket](#voice-websocket)
 - [Errors](#errors)
 - [Versioning](#versioning)
@@ -24,12 +24,12 @@ watch                              server                         owner (web app
   │ shows user_code                   │◀── enters code in Settings → Devices
   │ POST /device/pair/token (poll) ──▶│                                 │
   │◀── device_id, device_secret ──────│                                 │
-  │ POST /voice/device-session-token ▶│                                 │
+  │ POST /voice/device-sessions ─────▶│                                 │
   │◀── token, websocket_url ──────────│                                 │
-  │ WS /voice/ws?from=watch … ───────▶│                                 │
+  │ WS /v1/voice, session.start ─────▶│                                 │
 ```
 
-The watch never holds an account token. It holds a device credential (`device_id` + `device_secret`) and trades it for short voice tokens.
+The watch never holds an account token. It holds a device credential (`device_id` + `device_secret`) and trades it for single-use voice session tokens.
 
 ## Pairing
 
@@ -116,124 +116,221 @@ Per IP address, with `429` and `Retry-After` when exceeded:
 
 Treat `429` and network errors while polling as `authorization_pending` and keep polling until the code expires.
 
-## Voice Token
+## Voice Session
 
-### `POST /voice/device-session-token`
+### `POST /voice/device-sessions`
 
-No body. The device credential goes in headers:
+The device credential goes in headers; the body says how the session runs:
 
 ```http
-POST /voice/device-session-token
+POST /voice/device-sessions
 Device-Id: 0b6c1e3a-4f1d-4c8e-9a51-2f7d0c9e6b11
 Device-Secret: <device_secret>
+Content-Type: application/json
 ```
 
-<!-- example: device_session_token_response -->
+<!-- example: voice_session_request -->
 
 ```json
 {
-  "token": "3f9a…c1.1761552000",
-  "expires_in": 2592000,
-  "websocket_url": "wss://api.assistantcore.com/voice/ws?from=watch",
-  "assistant_id": "6a2f9b0e-1c3d-4e5f-8a7b-9c0d1e2f3a4b"
+  "mode": "standard",
+  "turn_detection": "manual",
+  "input_audio_format": {
+    "codec": "pcm_s16le",
+    "sample_rate_hz": 16000,
+    "channels": 1
+  },
+  "output_audio_format": {
+    "codec": "pcm_s16le",
+    "sample_rate_hz": 16000,
+    "channels": 1
+  }
 }
 ```
 
-| Status | Meaning                                                      | What the watch does                  |
-| ------ | ------------------------------------------------------------ | ------------------------------------ |
-| 200    | Token issued                                                 | Connect                              |
-| 401    | Unknown device: removed, wrong secret, or owner account gone | Forget the credential and pair again |
-| 403    | The owner lost access to the assistant                       | Show an error; keep the credential   |
+| Field                 | Watch value                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `mode`                | `standard`. Devices run standard voice only; any other value returns `422`                           |
+| `turn_detection`      | `manual` for hold to talk, `server_vad` for tap to talk (see [Turns](#turns))                        |
+| `input_audio_format`  | `pcm_s16le` at `16000`, mono                                                                         |
+| `output_audio_format` | `pcm_s16le` at `16000`, or `opus` at `24000` when the watch decodes Opus. Play at the rate asked for |
 
-Ask for a fresh token on every connect. Tokens are valid for `expires_in` seconds.
+The body takes the other session options of the [Voice API](https://docs.assistantcore.com/en/developers/voice-api) too, for example `conversation_id` to continue a conversation. The session runs on the paired assistant, as its owner, and is billed to them.
+
+Success (201):
+
+<!-- example: voice_session_grant -->
+
+```json
+{
+  "id": "sess_5f0c2a9e8b7d4c3a9e1f2b6d7c8a9e0f",
+  "model": "gpt-5-mini",
+  "token": "q8XvA2…43 url-safe characters…",
+  "expires_at": "2026-10-28T09:30:00Z",
+  "websocket_url": "wss://api.assistantcore.com/v1/voice"
+}
+```
+
+The token is good for one connection, within two minutes: ask for a new session on every connect.
+
+Errors carry a `code`:
+
+<!-- example: voice_session_error -->
+
+```json
+{ "code": "VOICE_DISABLED", "message": "Voice is disabled for this assistant" }
+```
+
+| Status | Code                                                              | What the watch does                                    |
+| ------ | ----------------------------------------------------------------- | ------------------------------------------------------ |
+| 401    | —                                                                 | Unknown device: forget the credential and pair again   |
+| 403    | `ASSISTANT_ACCESS_DENIED`, `VOICE_DISABLED`, `ASSISTANT_INACTIVE` | Show why; keep the credential                          |
+| 404    | —                                                                 | The server is older than this contract: update the app |
+| 429    | `INSUFFICIENT_CREDITS`                                            | Show "out of credits"                                  |
+| 503    | `UPSTREAM_UNAVAILABLE`                                            | No voice model is set up: retry later                  |
+
+A 401 covers a watch the owner removed, a wrong secret, and an owner account that is gone.
 
 ## Voice WebSocket
 
-Connect to `websocket_url` with the device and assistant in the query and the token as a bearer:
+Connect to `websocket_url` with no token in the URL or headers, and send `session.start` first, within 15 seconds:
 
-```http
-GET /voice/ws?from=watch&device-id=<device_id>&assistant-id=<assistant_id>
-Authorization: Bearer <token>
+<!-- example: session_start -->
+
+```json
+{ "type": "session.start", "token": "q8XvA2…" }
 ```
 
-Then follow the [Voice WebSocket Protocol](#): `hello`, `listen`, `tts`, `llm`, `abort`. The parts specific to watches:
-
-### Hello
-
-<!-- example: hello_request -->
+<!-- example: session_created -->
 
 ```json
 {
-  "type": "hello",
-  "audio_params": {
-    "format": "pcm",
-    "sample_rate": 16000,
-    "channels": 1,
-    "frame_duration": 60,
-    "output_format": "pcm"
-  },
-  "features": { "mcp": false, "contract": 1 }
+  "type": "session.created",
+  "sequence": 1,
+  "session_id": "sess_5f0c2a9e8b7d4c3a9e1f2b6d7c8a9e0f"
 }
 ```
 
-<!-- example: hello_response -->
+From here the session speaks the [Voice API](https://docs.assistantcore.com/en/developers/voice-api) protocol (AsyncAPI contract: `assistant-docs/public/api/asyncapi.yaml`). Every server event carries an increasing `sequence`; ignore event types you do not know. A session on a watch never opens with a greeting.
+
+### Turns
+
+**Hold to talk** (`manual`): on press, send `input_audio.start` and stream the microphone. On release, send `input_audio.commit`.
+
+<!-- example: input_audio_start -->
+
+```json
+{ "type": "input_audio.start" }
+```
+
+<!-- example: input_audio_commit -->
+
+```json
+{ "type": "input_audio.commit" }
+```
+
+Always commit a start, even when no audio was sent: an empty commit closes the input with `INVALID_EVENT`, while a start left open makes the next start fail with `INVALID_EVENT_ORDER`.
+
+**Tap to talk** (`server_vad`): send `input_audio.start` once, after `session.created`. Input stays open for the whole session; the server hears where speech starts and ends. On each tap, stream the microphone. On `input_audio.speech_stopped`, stop it: the speaker sits next to the microphone, and the reply played into it would cancel itself as the user speaking.
+
+<!-- example: speech_stopped -->
+
+```json
+{ "type": "input_audio.speech_stopped", "sequence": 3 }
+```
+
+`server_vad` takes no commit. To drop a turn the user is still speaking, close the session: frames stopped mid-speech would start the next turn.
+
+### Replies
+
+Each reply is one response, from `response.created` to `response.completed`; every `response.*` and `output_audio.*` event in between carries its `response_id`. `transcript.completed` gives what the server heard, `response.text.delta` the reply's text as it is written.
+
+<!-- example: output_audio_started -->
 
 ```json
 {
-  "type": "hello",
-  "session_id": "550e8400e29b41d4a716446655440000",
-  "transport": "websocket",
-  "audio_params": {
-    "format": "pcm",
-    "sample_rate": 16000,
-    "channels": 1,
-    "frame_duration": 60
-  },
-  "features": { "mcp": false, "contract": 1 }
+  "type": "output_audio.started",
+  "sequence": 6,
+  "response_id": "resp_1c9e4f7a2b3d4e5f8a9b0c1d2e3f4a5b"
 }
 ```
 
-| Field                        | Direction | Meaning                                                                                        |
-| ---------------------------- | --------- | ---------------------------------------------------------------------------------------------- |
-| `audio_params.format`        | up        | Format of the audio the watch sends: `pcm` or `opus`                                           |
-| `audio_params.sample_rate`   | up        | Rate the watch wants to receive: `16000` or `24000`                                            |
-| `audio_params.output_format` | up        | `pcm` to receive raw PCM instead of Opus (no Opus decoder on the watch). Default `opus`        |
-| `audio_params` (reply)       | down      | What the server will send. Play at the reply's `sample_rate`, not the one requested            |
-| `features.contract`          | both      | Contract version: the watch sends the one it speaks, the server answers with the one it serves |
+Binary messages between `output_audio.started` and `output_audio.stopped` are the reply's audio. `output_audio.sentence_start` gives the `text` of each sentence as it starts to play. A reply that plays music has a second `output_audio.started`, with the track's `title`.
+
+<!-- example: response_completed -->
+
+```json
+{
+  "type": "response.completed",
+  "sequence": 14,
+  "response_id": "resp_1c9e4f7a2b3d4e5f8a9b0c1d2e3f4a5b",
+  "status": "completed",
+  "message_id": "7d1e2f3a-4b5c-4d6e-8f9a-0b1c2d3e4f5a",
+  "text": "Hôm nay Hà Nội 24 độ, trời nắng nhẹ."
+}
+```
+
+`status` is `completed`, `incomplete` (spoken and saved, but stopped at an output or tool step limit: treat it as completed), `cancelled` or `failed` (an `error` came first). The turn is over once `response.completed` has arrived and its audio has played out. When the assistant ends the conversation, the server closes with `1000` right after `response.completed`.
+
+To stop a reply, send `response.cancel`, stop playback, and drop audio until its `response.completed` with `status: "cancelled"`:
+
+<!-- example: response_cancel -->
+
+```json
+{ "type": "response.cancel" }
+```
 
 ### Audio
 
-- **Up (watch → server):** binary frames of 60 ms, mono. PCM16 little-endian at 16 kHz (1920 bytes per frame) with `format: "pcm"`, or Opus with `format: "opus"`.
-- **Down (server → watch):** binary frames between `tts start` and `tts stop`, in the reply's `audio_params`:
-  - `opus`: one Opus packet per frame.
-  - `pcm`: PCM16 little-endian, mono, up to 60 ms per frame (1920 bytes at 16 kHz, 2880 at 24 kHz). Any frame may be shorter, for example at the end of a sentence, but always holds whole samples (an even number of bytes). Play frames back to back. Music played by the assistant arrives the same way.
+- **Up (watch → server):** binary frames of PCM16 little-endian, mono, 16 kHz. Send 60 ms frames (1920 bytes).
+- **Down (server → watch):** in the session's `output_audio_format`:
+  - `opus`: one Opus packet of 60 ms per message.
+  - `pcm_s16le`: up to 60 ms per message (1920 bytes at 16 kHz, 2880 at 24 kHz). A message may be shorter, for example at the end of a sentence, but always holds whole samples. Play messages back to back.
 
-PCM costs about 256 kbps at 16 kHz and 384 kbps at 24 kHz, against roughly 32 kbps for Opus. Ask for 16 kHz unless the watch decodes Opus.
+PCM costs about 256 kbps at 16 kHz and 384 kbps at 24 kHz, against roughly 32 kbps for Opus. Ask for PCM at 16 kHz unless the watch decodes Opus.
 
 ## Errors
 
-The server sends `{"type": "error", "code": …, "message": …}` and, for connection errors, closes the socket.
+The server sends `error` events; for connection errors it then closes the socket.
 
-| Code                       | Close | What the watch does                                       |
-| -------------------------- | ----- | --------------------------------------------------------- |
-| `unauthorized`             | 1008  | Get a new token; on `401` from the token call, pair again |
-| `device_not_bound`         | 1008  | Pair again                                                |
-| `voice_disabled`           | 1008  | Show "voice is turned off for this assistant"             |
-| `voice_config_unavailable` | 1011  | Retry later                                               |
-| `insufficient_credits`     | —     | Show "out of credits"                                     |
+<!-- example: error_event -->
 
-Reconnect after other closes with backoff.
+```json
+{
+  "type": "error",
+  "sequence": 4,
+  "error": {
+    "code": "NO_SPEECH",
+    "message": "No speech was recognized",
+    "retryable": false
+  }
+}
+```
+
+| Code                                   | Close | What the watch does                                                               |
+| -------------------------------------- | ----- | --------------------------------------------------------------------------------- |
+| `INVALID_SESSION_TOKEN`                | 1008  | Ask for a new session                                                             |
+| `ASSISTANT_ACCESS_DENIED`              | 1008  | Ask for a new session: its `401` or `403` says whether to pair again              |
+| `VOICE_DISABLED`, `ASSISTANT_INACTIVE` | 1008  | Show why                                                                          |
+| `IDLE_TIMEOUT`                         | 1008  | Nothing: the session ended after two idle minutes; connect again on the next turn |
+| `NO_SPEECH`                            | —     | Show "didn't catch that"                                                          |
+| `INSUFFICIENT_CREDITS`                 | —     | Show "out of credits"; the session stays open                                     |
+| `UPSTREAM_UNAVAILABLE`                 | —     | Show an error; the next turn may work                                             |
+| `CONTEXT_TOO_LARGE`                    | —     | Show "conversation too long"; start a new conversation                            |
+| `INTERNAL_SERVER_ERROR`                | —     | Show an error; the next turn may work                                             |
+
+`retryable` says whether the same request can succeed later. Reconnect after other closes with backoff.
 
 ## Versioning
 
-The contract version is `features.contract` in `hello`; this page describes version **1**.
+This page describes version **2**: the watch's session comes from `POST /voice/device-sessions` and speaks `/v1/voice`. The server tells versions apart by the route, so there is no version field on the wire.
 
-- Additions (new optional fields, new message types a client may ignore) keep the version.
+- Additions (new optional fields, new event types a client ignores) keep the version.
 - A breaking change bumps it. The server keeps serving the old version until the watch apps in the stores have moved on.
-- Do not confuse it with xiaozhi's `Protocol-Version` header or `hello.version`: those choose the binary frame layout for ESP32 firmware.
+- Version 1 (`POST /voice/device-session-token` and `/voice/ws?from=watch`) was never released in a store and has been removed from the server: `/voice/ws` now serves XiaoZhi devices only.
 
 ## See Also
 
-- [Voice WebSocket Protocol](#)
+- [Voice API](https://docs.assistantcore.com/en/developers/voice-api)
 - [Authentication](authentication.md)
 - [Secure device rollout](../devices/secure-device-rollout.md)

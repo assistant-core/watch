@@ -35,4 +35,5 @@
     <string name="error_no_reply">No reply. Tap to try again.</string>
     <string name="error_playback">Couldn\'t play the reply. Tap to try again.</string>
     <string name="error_unknown">Something went wrong. Tap to try again.</string>
+    <string name="error_conversation_too_long">Conversation too long. Tap to start a new one.</string>
 </resources>

@@ -1,6 +1,6 @@
 /**
- * WebSocket service — handles connection lifecycle, protocol messages,
- * and audio data transport to/from assistant-server.
+ * WebSocket service — the watch's /v1/voice session: the session grant,
+ * connection lifecycle, events, and audio to and from assistant-server.
  *
  * ArkTS-compliant: all objects use explicit class/interface types.
  */
@@ -8,17 +8,16 @@ import { webSocket } from '@kit.NetworkKit';
 import { http } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router } from '@kit.ArkUI';
-import { buildHello, ServerConfig } from '../config/VoiceConfig';
+import { buildSessionRequest, ServerConfig } from '../config/VoiceConfig';
 import { PairingService } from './PairingService';
 import { str } from '../common/Strings';
 import {
   VoiceState,
-  VoiceListenMode,
-  SessionTokenResponse,
-  ListenMessage,
-  AbortMessage,
-  AudioParams,
-  Features,
+  VoiceSessionGrant,
+  ApiError,
+  SessionStartEvent,
+  ClientEvent,
+  ServerEvent,
 } from '../models/VoiceModels';
 
 const TAG = 'WebSocketService';
@@ -34,49 +33,67 @@ export interface WebSocketCallbacks {
   onConversationId: (conversationId: string) => void;
   onError: (message: string) => void;
   onAudioData: (data: ArrayBuffer) => void;
-  /** The server's hello reply: play incoming audio in these params. */
-  onAudioParams: (params: AudioParams) => void;
 }
 
-/** Typed JSON message map for parsing server messages. */
-export interface ServerMessage {
-  type: string;
-  session_id: string;
-  text: string;
-  message_id: string;
-  state: string;
-  event: string;
-  message: string;
-  code: string;
-  conversation_id: string;
-  transport: string;
-  audio_params: AudioParams;
-  features: Features;
+/** The first event on the socket. */
+export function sessionStart(token: string): SessionStartEvent {
+  const event: SessionStartEvent = { type: 'session.start', token: token };
+  return event;
 }
 
-/** Playback params from the server hello, or null if it would send Opus we cannot play. */
-export function playbackParams(hello: ServerMessage): AudioParams | null {
-  return hello.audio_params && hello.audio_params.format === 'pcm' ? hello.audio_params : null;
+export function clientEvent(type: string): ClientEvent {
+  const event: ClientEvent = { type: type };
+  return event;
+}
+
+/** The `code` of an API error body, or '' if it has none. */
+export function errorCode(body: string): string {
+  try {
+    const error = JSON.parse(body) as ApiError;
+    return error && typeof error.code === 'string' ? error.code : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+/** What to tell the user about an error code from the server. */
+function messageFor(code: string, fallback: Resource): string {
+  switch (code) {
+    case 'ASSISTANT_ACCESS_DENIED': return str($r('app.string.error_no_access'));
+    case 'VOICE_DISABLED': return str($r('app.string.error_voice_disabled'));
+    case 'ASSISTANT_INACTIVE':
+    case 'UPSTREAM_UNAVAILABLE': return str($r('app.string.error_voice_unavailable'));
+    case 'INSUFFICIENT_CREDITS': return str($r('app.string.error_out_of_credits'));
+    case 'CONTEXT_TOO_LARGE': return str($r('app.string.error_conversation_too_long'));
+    case 'NO_SPEECH':
+    case 'INVALID_EVENT':
+    case 'RESPONSE_IN_PROGRESS': return str($r('app.string.error_not_heard'));
+    default: return str(fallback);
+  }
 }
 
 export class WebSocketService {
   private ws: webSocket.WebSocket | null = null;
   private sessionId: string = '';
+  private token: string = '';
   private callbacks: WebSocketCallbacks | null = null;
   private isConnecting: boolean = false;
-  /** Between tts start and tts stop or abort; audio outside it is stale. */
+  /** Between output_audio.started and stopped; audio outside it is stale. */
   private speaking: boolean = false;
+  /** From response.created to response.completed. */
+  private responseId: string = '';
+  /** A response the user cancelled: its events are dropped. */
+  private cancelledResponse: string = '';
   /** An error is on screen; a later close must not replace it. */
   private failed: boolean = false;
   private closedByUs: boolean = false;
   private reconnectAttempt: number = 0;
   private reconnectTimer: number = -1;
-  private tokenError: string = '';
+  private grantError: string = '';
 
   // Auth credentials (set before connecting)
   private deviceId: string = '';
   private deviceSecret: string = '';
-  private assistantId: string = '';
 
   /** Configure the device credential. Must be called before connect(). */
   setCredentials(deviceId: string, deviceSecret: string): void {
@@ -90,48 +107,51 @@ export class WebSocketService {
   }
 
   /**
-   * Step 1: Get a voice session token with the device credential.
+   * Step 1: Get a voice session with the device credential.
    */
-  async getSessionToken(): Promise<SessionTokenResponse | null> {
+  async getVoiceSession(): Promise<VoiceSessionGrant | null> {
     try {
       const httpRequest = http.createHttp();
-      const url = `${ServerConfig.BASE_URL}${ServerConfig.SESSION_TOKEN_PATH}`;
+      const url = `${ServerConfig.BASE_URL}${ServerConfig.VOICE_SESSION_PATH}`;
 
       const response = await httpRequest.request(url, {
         method: http.RequestMethod.POST,
         header: {
           'Device-Id': this.deviceId,
           'Device-Secret': this.deviceSecret,
+          'Content-Type': 'application/json',
         },
+        extraData: JSON.stringify(buildSessionRequest()),
         connectTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
         readTimeout: ServerConfig.CONNECTION_TIMEOUT_MS,
       });
 
       httpRequest.destroy();
 
-      if (response.responseCode === 200) {
-        const data = JSON.parse(response.result as string) as SessionTokenResponse;
-        this.assistantId = data.assistant_id;
-        hilog.info(DOMAIN, TAG, 'Session token obtained, expires_in=%{public}d', data.expires_in);
-        return data;
+      if (response.responseCode === 201) {
+        const grant = JSON.parse(response.result as string) as VoiceSessionGrant;
+        hilog.info(DOMAIN, TAG, 'Voice session granted, expires_at=%{public}s', grant.expires_at);
+        return grant;
       } else if (response.responseCode === 401) {
         // The owner removed this watch: pair again.
         hilog.warn(DOMAIN, TAG, 'Device credential rejected — unpairing');
         await PairingService.unpair();
-        this.tokenError = str($r('app.string.error_watch_removed'));
+        this.grantError = str($r('app.string.error_watch_removed'));
         return null;
-      } else if (response.responseCode === 403) {
-        // The owner lost access to the assistant; the credential stays valid.
-        this.tokenError = str($r('app.string.error_no_access'));
+      } else if (response.responseCode === 404) {
+        // The server predates the /v1/voice watch contract.
+        this.grantError = str($r('app.string.error_server_too_old'));
         return null;
       } else {
-        hilog.error(DOMAIN, TAG, 'Failed to get session token: HTTP %{public}d', response.responseCode);
-        this.tokenError = str($r('app.string.error_server_unavailable'));
+        // The credential stays valid; the code says why not now.
+        const code = errorCode(response.result as string);
+        hilog.error(DOMAIN, TAG, 'No voice session: HTTP %{public}d %{public}s', response.responseCode, code);
+        this.grantError = messageFor(code, $r('app.string.error_server_unavailable'));
         return null;
       }
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'getSessionToken error: %{public}s', JSON.stringify(err));
-      this.tokenError = str($r('app.string.error_no_connection'));
+      hilog.error(DOMAIN, TAG, 'getVoiceSession error: %{public}s', JSON.stringify(err));
+      this.grantError = str($r('app.string.error_no_connection'));
       return null;
     }
   }
@@ -162,30 +182,24 @@ export class WebSocketService {
     }
 
     try {
-      const tokenResponse = await this.getSessionToken();
-      if (tokenResponse === null) {
-        this.fail(this.tokenError);
+      const grant = await this.getVoiceSession();
+      if (grant === null) {
+        this.fail(this.grantError);
         this.isConnecting = false;
         return false;
       }
-
-      // Build WebSocket URL with auth query params (the server returns from=watch)
-      let wsUrl = tokenResponse.websocket_url;
-      wsUrl += `&device-id=${encodeURIComponent(this.deviceId)}`;
-      wsUrl += `&assistant-id=${encodeURIComponent(this.assistantId)}`;
+      // Sent in session.start, never in the URL or headers.
+      this.token = grant.token;
 
       hilog.info(DOMAIN, TAG, 'Connecting to WebSocket...');
 
       this.ws = webSocket.createWebSocket();
       this.setupWebSocketListeners();
-      const wsOptions: webSocket.WebSocketRequestOptions = {
-        header: { 'Authorization': 'Bearer ' + tokenResponse.token } as Record<string, string>
-      };
-      await this.ws.connect(wsUrl, wsOptions);
+      await this.ws.connect(grant.websocket_url);
 
       hilog.info(DOMAIN, TAG, 'WebSocket connect initiated, waiting for open event...');
 
-      // Hello message is sent in the on('open') callback (setupWebSocketListeners)
+      // session.start is sent in the on('open') callback (setupWebSocketListeners)
       this.isConnecting = false;
       return true;
     } catch (err) {
@@ -200,6 +214,7 @@ export class WebSocketService {
   async disconnect(): Promise<void> {
     this.closedByUs = true;
     this.speaking = false;
+    this.responseId = '';
     if (this.reconnectTimer !== -1) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = -1;
@@ -223,76 +238,38 @@ export class WebSocketService {
     return this.ws !== null && this.sessionId !== '';
   }
 
-  // ── Outgoing messages ──────────────────────────────────────
+  // ── Outgoing events ───────────────────────────────────────
 
-  /** Send listen start (begin recording). */
-  async sendListenStart(mode: VoiceListenMode = VoiceListenMode.MANUAL): Promise<void> {
-    if (this.ws === null) return;
-    try {
-      const message: ListenMessage = {
-        type: 'listen',
-        state: 'start',
-        mode: mode,
-        session_id: this.sessionId,
-        text: '',
-      };
-      await this.ws.send(JSON.stringify(message));
-      hilog.info(DOMAIN, TAG, 'Sent listen start, mode=%{public}s', mode);
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'sendListenStart error: %{public}s', JSON.stringify(err));
+  /** Open the microphone input (hold to talk pressed). A reply still running is cancelled first. */
+  async startInput(): Promise<void> {
+    if (this.responseId !== '') {
+      await this.cancelResponse();
     }
+    await this.sendEvent(clientEvent('input_audio.start'));
   }
 
-  /** Send listen stop (finish recording). */
-  async sendListenStop(): Promise<void> {
-    if (this.ws === null) return;
-    try {
-      const message: ListenMessage = {
-        type: 'listen',
-        state: 'stop',
-        mode: VoiceListenMode.MANUAL,
-        session_id: this.sessionId,
-        text: '',
-      };
-      await this.ws.send(JSON.stringify(message));
-      hilog.info(DOMAIN, TAG, 'Sent listen stop');
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'sendListenStop error: %{public}s', JSON.stringify(err));
-    }
+  /** End the turn (released). Always sent after a start, even with no audio. */
+  async commitInput(): Promise<void> {
+    await this.sendEvent(clientEvent('input_audio.commit'));
   }
 
-  /** Send text message (detect mode — no audio needed). */
-  async sendTextMessage(text: string): Promise<void> {
-    if (this.ws === null) return;
-    try {
-      const message: ListenMessage = {
-        type: 'listen',
-        state: 'detect',
-        mode: VoiceListenMode.MANUAL,
-        text: text,
-        session_id: this.sessionId,
-      };
-      await this.ws.send(JSON.stringify(message));
-      hilog.info(DOMAIN, TAG, 'Sent text message');
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'sendTextMessage error: %{public}s', JSON.stringify(err));
-    }
-  }
-
-  /** Send abort to cancel current TTS playback. */
-  async sendAbort(): Promise<void> {
-    if (this.ws === null) return;
+  /** Stop the reply; its remaining events and audio are dropped. */
+  async cancelResponse(): Promise<void> {
     this.speaking = false;
+    if (this.responseId !== '') {
+      this.cancelledResponse = this.responseId;
+      this.responseId = '';
+    }
+    await this.sendEvent(clientEvent('response.cancel'));
+  }
+
+  private async sendEvent(event: ClientEvent): Promise<void> {
+    if (this.ws === null) return;
     try {
-      const message: AbortMessage = {
-        type: 'abort',
-        session_id: this.sessionId,
-        reason: 'user_requested',
-      };
-      await this.ws.send(JSON.stringify(message));
-      hilog.info(DOMAIN, TAG, 'Sent abort');
+      await this.ws.send(JSON.stringify(event));
+      hilog.info(DOMAIN, TAG, 'Sent %{public}s', event.type);
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'sendAbort error: %{public}s', JSON.stringify(err));
+      hilog.error(DOMAIN, TAG, 'send %{public}s error: %{public}s', event.type, JSON.stringify(err));
     }
   }
 
@@ -312,10 +289,9 @@ export class WebSocketService {
     if (this.ws === null) return;
 
     this.ws.on('open', () => {
-      hilog.info(DOMAIN, TAG, 'WebSocket opened, sending hello...');
-      // Send hello message after handshake is complete
+      hilog.info(DOMAIN, TAG, 'WebSocket opened, sending session.start...');
       if (this.ws !== null) {
-        this.ws.send(JSON.stringify(buildHello()));
+        this.ws.send(JSON.stringify(sessionStart(this.token)));
       }
     });
 
@@ -333,6 +309,8 @@ export class WebSocketService {
       this.ws = null;
       this.sessionId = '';
       this.speaking = false;
+      this.responseId = '';
+      this.cancelledResponse = '';
       if (this.failed || this.closedByUs) {
         if (!this.failed && this.callbacks !== null) {
           this.callbacks.onStateChange(VoiceState.DISCONNECTED);
@@ -363,80 +341,81 @@ export class WebSocketService {
       return;
     }
 
-    // Text data = JSON protocol messages
     try {
-      const message = JSON.parse(data) as ServerMessage;
-      const msgType: string = message.type;
+      const event = JSON.parse(data) as ServerEvent;
+      if (event.response_id && event.response_id === this.cancelledResponse) {
+        if (event.type === 'response.completed') {
+          this.cancelledResponse = '';
+        }
+        return;
+      }
+      const callbacks = this.callbacks;
+      if (callbacks === null) return;
 
-      switch (msgType) {
-        case 'hello':
-          // A server without PCM output would send Opus we cannot play.
-          const params = playbackParams(message);
-          if (params === null) {
-            hilog.error(DOMAIN, TAG, 'Server does not send PCM; contract=%{public}s',
-              JSON.stringify(message.features));
-            this.fail(str($r('app.string.error_server_too_old')));
-            this.disconnect();
-            break;
-          }
+      switch (event.type) {
+        case 'session.created':
           this.reconnectAttempt = 0;
-          this.sessionId = message.session_id || '';
-          if (this.callbacks !== null) {
-            this.callbacks.onAudioParams(params);
-            this.callbacks.onSessionId(this.sessionId);
-            this.callbacks.onStateChange(VoiceState.CONNECTED);
+          this.sessionId = event.session_id || '';
+          callbacks.onSessionId(this.sessionId);
+          if (event.conversation_id) {
+            callbacks.onConversationId(event.conversation_id);
           }
-          hilog.info(DOMAIN, TAG, 'Server hello received, session_id=%{public}s, rate=%{public}d',
-            this.sessionId, params.sample_rate);
+          callbacks.onStateChange(VoiceState.CONNECTED);
+          hilog.info(DOMAIN, TAG, 'Session created, session_id=%{public}s', this.sessionId);
           break;
 
-        case 'stt':
-          if (this.callbacks !== null) {
-            this.callbacks.onTranscript(message.text || '');
-            this.callbacks.onStateChange(VoiceState.PROCESSING);
-          }
-          break;
-
-        case 'llm':
-          if (this.callbacks !== null) {
-            this.callbacks.onLlmResponse(message.text || '', message.message_id || '');
+        case 'conversation.created':
+          if (event.conversation_id) {
+            callbacks.onConversationId(event.conversation_id);
           }
           break;
 
-        case 'tts':
-          if (this.callbacks !== null) {
-            if (message.state === 'start') {
-              this.speaking = true;
-              this.callbacks.onStateChange(VoiceState.SPEAKING);
-              this.callbacks.onAssistantText('');
-            } else if (message.state === 'sentence_start' && message.text) {
-              this.callbacks.onAssistantText(message.text);
-            } else if (message.state === 'stop') {
-              this.speaking = false;
-              this.callbacks.onStateChange(VoiceState.CONNECTED);
-            }
+        case 'input_audio.speech_stopped':
+          callbacks.onStateChange(VoiceState.PROCESSING);
+          break;
+
+        case 'transcript.completed':
+          callbacks.onTranscript(event.transcript || '');
+          break;
+
+        case 'response.created':
+          this.responseId = event.response_id || '';
+          break;
+
+        case 'output_audio.started':
+          this.speaking = true;
+          callbacks.onStateChange(VoiceState.SPEAKING);
+          callbacks.onAssistantText('');
+          break;
+
+        case 'output_audio.sentence_start':
+          if (event.text) {
+            callbacks.onAssistantText(event.text);
           }
+          break;
+
+        case 'output_audio.stopped':
+          this.speaking = false;
+          break;
+
+        case 'response.completed':
+          this.responseId = '';
+          this.speaking = false;
+          if (event.text) {
+            callbacks.onLlmResponse(event.text, event.message_id || '');
+          }
+          callbacks.onStateChange(VoiceState.CONNECTED);
           break;
 
         case 'error':
-          this.handleServerError(message.code || '', message.message || str($r('app.string.error_unknown')));
-          break;
-
-        case 'server':
-          if (message.event === 'idle_timeout') {
-            hilog.warn(DOMAIN, TAG, 'Server idle timeout, disconnecting');
-            this.disconnect();
-          }
-          break;
-
-        case 'conversation':
-          if (message.conversation_id && this.callbacks !== null) {
-            this.callbacks.onConversationId(message.conversation_id);
+          if (event.error) {
+            this.handleServerError(event.error.code || '',
+              event.error.message || str($r('app.string.error_unknown')));
           }
           break;
 
         default:
-          hilog.info(DOMAIN, TAG, 'Unhandled message type: %{public}s', msgType);
+          // Other events (deltas, tool calls, pong) need nothing here.
           break;
       }
     } catch (err) {
@@ -448,26 +427,41 @@ export class WebSocketService {
   private handleServerError(code: string, message: string): void {
     hilog.warn(DOMAIN, TAG, 'Server error: %{public}s', code);
     switch (code) {
-      case 'device_not_bound':
-        this.failed = true;
-        PairingService.unpair();
-        break;
-      case 'unauthorized':
+      case 'INVALID_SESSION_TOKEN':
         this.fail(str($r('app.string.error_session_expired')));
         break;
-      case 'voice_disabled':
-        this.fail(str($r('app.string.error_voice_disabled')));
+      // On ASSISTANT_ACCESS_DENIED the next connect's 401 unpairs a removed watch.
+      case 'ASSISTANT_ACCESS_DENIED':
+      case 'VOICE_DISABLED':
+      case 'ASSISTANT_INACTIVE':
+        this.fail(messageFor(code, $r('app.string.error_unknown')));
         break;
-      case 'voice_config_unavailable':
-        this.fail(str($r('app.string.error_voice_unavailable')));
+      case 'IDLE_TIMEOUT':
+        hilog.warn(DOMAIN, TAG, 'Server idle timeout, disconnecting');
+        this.disconnect();
         break;
-      case 'insufficient_credits':
+      case 'CONTEXT_TOO_LARGE':
+        // A new session starts a new conversation.
+        if (this.callbacks !== null) {
+          this.callbacks.onError(messageFor(code, $r('app.string.error_unknown')));
+        }
+        this.disconnect();
+        break;
+      case 'INSUFFICIENT_CREDITS':
+      case 'UPSTREAM_UNAVAILABLE':
+      case 'INTERNAL_SERVER_ERROR':
+      case 'NO_SPEECH':
+      case 'INVALID_EVENT':
+      case 'RESPONSE_IN_PROGRESS':
         // The socket stays open; only this turn failed.
         this.speaking = false;
         if (this.callbacks !== null) {
-          this.callbacks.onError(str($r('app.string.error_out_of_credits')));
+          this.callbacks.onError(messageFor(code, $r('app.string.error_unknown')));
           this.callbacks.onStateChange(VoiceState.CONNECTED);
         }
+        break;
+      case 'INVALID_EVENT_ORDER':
+        // A start while input is still open: that input carries the turn.
         break;
       default:
         this.fail(message);

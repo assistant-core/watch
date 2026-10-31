@@ -1,10 +1,11 @@
 package com.assistantcore.watch.net
 
-import com.assistantcore.watch.protocol.DeviceCredential
-import com.assistantcore.watch.protocol.SessionToken
+import com.assistantcore.watch.protocol.VoiceSessionGrant
+import com.assistantcore.watch.protocol.WireJson
+import com.assistantcore.watch.protocol.sessionStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.serialization.encodeToString
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -22,24 +23,19 @@ sealed interface SocketEvent {
     data class Closed(val code: Int?, val httpStatus: Int?) : SocketEvent
 }
 
-/** One voice WebSocket. Events arrive on [events] in order; the last one is [SocketEvent.Closed]. */
-class VoiceSocket(http: OkHttpClient, token: SessionToken, credential: DeviceCredential) {
+/**
+ * One `/v1/voice` WebSocket, started with the grant's single-use token.
+ * Events arrive on [events] in order; the last one is [SocketEvent.Closed].
+ */
+class VoiceSocket(http: OkHttpClient, private val grant: VoiceSessionGrant) {
     private val channel = Channel<SocketEvent>(Channel.UNLIMITED)
     val events: ReceiveChannel<SocketEvent> = channel
 
     private val socket: WebSocket
 
     init {
-        // OkHttp's HttpUrl takes http(s) only; it maps them back to ws(s) when it connects.
-        val url = token.websocketUrl.replaceFirst(Regex("^ws"), "http").toHttpUrl().newBuilder()
-            .addQueryParameter("device-id", credential.deviceId)
-            .addQueryParameter("assistant-id", token.assistantId)
-            .build()
-        val request = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer ${token.token}")
-            .build()
-        socket = http.newWebSocket(request, Listener())
+        // The token goes in session.start, never in the URL or headers.
+        socket = http.newWebSocket(Request.Builder().url(grant.websocketUrl).build(), Listener())
     }
 
     fun send(text: String) = socket.send(text)
@@ -52,6 +48,7 @@ class VoiceSocket(http: OkHttpClient, token: SessionToken, credential: DeviceCre
 
     private inner class Listener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            webSocket.send(WireJson.encodeToString(sessionStart(grant.token)))
             channel.trySend(SocketEvent.Open)
         }
 

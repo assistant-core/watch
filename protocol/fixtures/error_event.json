@@ -1,0 +1,9 @@
+{
+  "type": "error",
+  "sequence": 4,
+  "error": {
+    "code": "NO_SPEECH",
+    "message": "No speech was recognized",
+    "retryable": false
+  }
+}

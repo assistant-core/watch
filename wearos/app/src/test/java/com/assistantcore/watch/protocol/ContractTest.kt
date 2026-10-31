@@ -19,31 +19,22 @@ class ContractTest {
     private fun tree(json: String): JsonElement = Json.parseToJsonElement(json)
 
     @Test
-    fun `hello asking for PCM matches the contract`() {
-        assertEquals(tree(fixture("hello_request")), tree(WireJson.encodeToString(hello(OutputFormat.PCM))))
+    fun `voice session asks for tap to talk and PCM`() {
+        val expected = tree(fixture("voice_session_request")).jsonObject + ("turn_detection" to JsonPrimitive("server_vad"))
+        assertEquals(JsonObject(expected), tree(WireJson.encodeToString(voiceSessionRequest(OutputFormat.PCM))))
     }
 
     @Test
-    fun `hello asking for Opus differs only in output format and rate`() {
-        val expected = tree(fixture("hello_request")).jsonObject.let { hello ->
-            val params = hello.getValue("audio_params").jsonObject +
-                mapOf("output_format" to JsonPrimitive("opus"), "sample_rate" to JsonPrimitive(24000))
-            JsonObject(hello + ("audio_params" to JsonObject(params)))
-        }
-        assertEquals(expected, tree(WireJson.encodeToString(hello(OutputFormat.OPUS))))
-    }
-
-    @Test
-    fun `server hello gives the reply format`() {
-        val hello = parseServerMessage(fixture("hello_response"))!!
-        assertEquals("550e8400e29b41d4a716446655440000", hello.sessionId)
-        assertEquals(OutputFormat.PCM to 16000, replyFormat(hello))
-    }
-
-    @Test
-    fun `server hello without our contract version is refused`() {
-        val old = parseServerMessage("""{"type":"hello","audio_params":{"format":"pcm","sample_rate":16000,"channels":1,"frame_duration":60},"features":{"mcp":false}}""")!!
-        assertNull(replyFormat(old))
+    fun `voice session asking for Opus differs only in its output format`() {
+        val request = tree(WireJson.encodeToString(voiceSessionRequest(OutputFormat.OPUS))).jsonObject
+        assertEquals(
+            tree("""{"codec":"opus","sample_rate_hz":24000,"channels":1}"""),
+            request.getValue("output_audio_format"),
+        )
+        assertEquals(
+            tree(WireJson.encodeToString(voiceSessionRequest(OutputFormat.PCM))).jsonObject - "output_audio_format",
+            request - "output_audio_format",
+        )
     }
 
     @Test
@@ -98,41 +89,43 @@ class ContractTest {
     }
 
     @Test
-    fun `session token replies map to results`() {
-        val issued = parseSessionToken(200, fixture("device_session_token_response"))
-        assertEquals("wss://api.assistantcore.com/voice/ws?from=watch", (issued as SessionTokenResult.Issued).token.websocketUrl)
-        assertEquals(SessionTokenResult.Unpaired, parseSessionToken(401, """{"detail":"Unknown device"}"""))
-        assertEquals(SessionTokenResult.Forbidden, parseSessionToken(403, """{"detail":"No access"}"""))
-        assertEquals(SessionTokenResult.Failed, parseSessionToken(500, null))
+    fun `voice session replies map to results`() {
+        val granted = parseVoiceSession(201, fixture("voice_session_grant"))
+        assertEquals("wss://api.assistantcore.com/v1/voice", (granted as VoiceSessionResult.Granted).grant.websocketUrl)
+        assertEquals(VoiceSessionResult.Refused("VOICE_DISABLED"), parseVoiceSession(403, fixture("voice_session_error")))
+        assertEquals(VoiceSessionResult.Unpaired, parseVoiceSession(401, """{"code":"UNAUTHORIZED"}"""))
+        assertEquals(VoiceSessionResult.ServerTooOld, parseVoiceSession(404, """{"detail":"Not Found"}"""))
+        assertEquals(VoiceSessionResult.Failed, parseVoiceSession(502, "<html>"))
+        assertEquals(VoiceSessionResult.Failed, parseVoiceSession(500, null))
     }
 
     @Test
-    fun `server messages parse loosely`() {
-        val stt = parseServerMessage("""{"type":"stt","text":"hello","session_id":"s","extra":1}""")!!
-        assertEquals("stt" to "hello", stt.type to stt.text)
-        val emotion = parseServerMessage("""{"type":"llm","text":"🙂","emotion":"happy"}""")!!
-        assertEquals("happy", emotion.emotion)
-        assertEquals("future", parseServerMessage("""{"type":"future","payload":{"nested":true}}""")?.type)
-        // A field we know arriving with another shape drops the message instead of throwing.
-        assertNull(parseServerMessage("""{"type":"future","state":{"nested":true}}"""))
-        assertNull(parseServerMessage("not json"))
-        assertNull(parseServerMessage("""{"no_type":true}"""))
+    fun `client events match the contract`() {
+        assertEquals(tree(fixture("session_start")), tree(WireJson.encodeToString(sessionStart("q8XvA2…"))))
+        assertEquals(tree(fixture("input_audio_start")), tree(WireJson.encodeToString(INPUT_AUDIO_START)))
+        assertEquals(tree(fixture("response_cancel")), tree(WireJson.encodeToString(RESPONSE_CANCEL)))
     }
 
     @Test
-    fun `listen and abort messages`() {
-        assertEquals(
-            tree("""{"type":"listen","state":"start","mode":"auto","session_id":"s"}"""),
-            tree(WireJson.encodeToString(listenStart("s"))),
-        )
-        assertEquals(
-            tree("""{"type":"listen","state":"stop","mode":"auto"}"""),
-            tree(WireJson.encodeToString(listenStop(null))),
-        )
-        assertEquals(
-            tree("""{"type":"abort","session_id":"s","reason":"user_requested"}"""),
-            tree(WireJson.encodeToString(abort("s"))),
-        )
+    fun `server events in the contract parse`() {
+        assertEquals("sess_5f0c2a9e8b7d4c3a9e1f2b6d7c8a9e0f", parseServerEvent(fixture("session_created"))!!.sessionId)
+        assertEquals("input_audio.speech_stopped", parseServerEvent(fixture("speech_stopped"))!!.type)
+        val started = parseServerEvent(fixture("output_audio_started"))!!
+        val completed = parseServerEvent(fixture("response_completed"))!!
+        assertEquals(started.responseId, completed.responseId)
+        assertEquals("completed" to "Hôm nay Hà Nội 24 độ, trời nắng nhẹ.", completed.status to completed.text)
+        assertEquals("NO_SPEECH", parseServerEvent(fixture("error_event"))!!.error?.code)
+    }
+
+    @Test
+    fun `server events parse loosely`() {
+        val transcript = parseServerEvent("""{"type":"transcript.completed","sequence":2,"transcript":"hello","extra":1}""")!!
+        assertEquals("transcript.completed" to "hello", transcript.type to transcript.transcript)
+        assertEquals("future", parseServerEvent("""{"type":"future","payload":{"nested":true}}""")?.type)
+        // A field we know arriving with another shape drops the event instead of throwing.
+        assertNull(parseServerEvent("""{"type":"future","status":{"nested":true}}"""))
+        assertNull(parseServerEvent("not json"))
+        assertNull(parseServerEvent("""{"no_type":true}"""))
     }
 
     @Test
