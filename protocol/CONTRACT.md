@@ -1,4 +1,4 @@
-<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 082b68cf by protocol/sync.py. Edit the server copy, then sync. -->
+<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 6990f738 by protocol/sync.py. Edit the server copy, then sync. -->
 
 # Watch Client Contract
 
@@ -270,7 +270,7 @@ Binary messages between `output_audio.started` and `output_audio.stopped` are th
 }
 ```
 
-`status` is `completed`, `cancelled` or `failed` (an `error` came first). The turn is over once `response.completed` has arrived and its audio has played out. When the assistant ends the conversation, the server closes with `1000` right after `response.completed`.
+`status` is `completed`, `incomplete` (spoken and saved, but stopped at an output or tool step limit: treat it as completed), `cancelled` or `failed` (an `error` came first). The turn is over once `response.completed` has arrived and its audio has played out. When the assistant ends the conversation, the server closes with `1000` right after `response.completed`.
 
 To stop a reply, send `response.cancel`, stop playback, and drop audio until its `response.completed` with `status: "cancelled"`:
 
@@ -316,6 +316,8 @@ The server sends `error` events; for connection errors it then closes the socket
 | `NO_SPEECH`                            | —     | Show "didn't catch that"                                                          |
 | `INSUFFICIENT_CREDITS`                 | —     | Show "out of credits"; the session stays open                                     |
 | `UPSTREAM_UNAVAILABLE`                 | —     | Show an error; the next turn may work                                             |
+| `CONTEXT_TOO_LARGE`                    | —     | Show "conversation too long"; start a new conversation                            |
+| `INTERNAL_SERVER_ERROR`                | —     | Show an error; the next turn may work                                             |
 
 `retryable` says whether the same request can succeed later. Reconnect after other closes with backoff.
 
