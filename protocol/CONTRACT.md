@@ -1,4 +1,4 @@
-<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 6990f738 by protocol/sync.py. Edit the server copy, then sync. -->
+<!-- Copied from assistant-platform assistant-server/docs/voice/watch.md @ 2bd97c4cb by protocol/sync.py. Edit the server copy, then sync. -->
 
 # Watch Client Contract
 
@@ -114,7 +114,7 @@ Per IP address, with `429` and `Retry-After` when exceeded:
 | `pair/init`  | 10 per 10 min  |
 | `pair/token` | 120 per minute |
 
-Treat `429` and network errors while polling as `authorization_pending` and keep polling until the code expires.
+Treat `429`, `5xx` and network errors while polling as `authorization_pending` and keep polling until the code expires.
 
 ## Voice Session
 
@@ -186,8 +186,9 @@ Errors carry a `code`:
 | 401    | —                                                                 | Unknown device: forget the credential and pair again   |
 | 403    | `ASSISTANT_ACCESS_DENIED`, `VOICE_DISABLED`, `ASSISTANT_INACTIVE` | Show why; keep the credential                          |
 | 404    | —                                                                 | The server is older than this contract: update the app |
-| 429    | `INSUFFICIENT_CREDITS`                                            | Show "out of credits"                                  |
+| 402    | `INSUFFICIENT_CREDITS`                                            | Show "out of credits"                                  |
 | 503    | `UPSTREAM_UNAVAILABLE`                                            | No voice model is set up: retry later                  |
+| 503    | `DEPENDENCY_UNAVAILABLE`                                          | Server briefly unavailable: retry later                |
 
 A 401 covers a watch the owner removed, a wrong secret, and an owner account that is gone.
 
@@ -307,17 +308,17 @@ The server sends `error` events; for connection errors it then closes the socket
 }
 ```
 
-| Code                                   | Close | What the watch does                                                               |
-| -------------------------------------- | ----- | --------------------------------------------------------------------------------- |
-| `INVALID_SESSION_TOKEN`                | 1008  | Ask for a new session                                                             |
-| `ASSISTANT_ACCESS_DENIED`              | 1008  | Ask for a new session: its `401` or `403` says whether to pair again              |
-| `VOICE_DISABLED`, `ASSISTANT_INACTIVE` | 1008  | Show why                                                                          |
-| `IDLE_TIMEOUT`                         | 1008  | Nothing: the session ended after two idle minutes; connect again on the next turn |
-| `NO_SPEECH`                            | —     | Show "didn't catch that"                                                          |
-| `INSUFFICIENT_CREDITS`                 | —     | Show "out of credits"; the session stays open                                     |
-| `UPSTREAM_UNAVAILABLE`                 | —     | Show an error; the next turn may work                                             |
-| `CONTEXT_TOO_LARGE`                    | —     | Show "conversation too long"; start a new conversation                            |
-| `INTERNAL_SERVER_ERROR`                | —     | Show an error; the next turn may work                                             |
+| Code                                   | Close | What the watch does                                                                             |
+| -------------------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
+| `INVALID_SESSION_TOKEN`                | 1008  | Ask for a new session                                                                           |
+| `ASSISTANT_ACCESS_DENIED`              | 1008  | Ask for a new session: its `401` or `403` says whether to pair again                            |
+| `VOICE_DISABLED`, `ASSISTANT_INACTIVE` | 1008  | Show why                                                                                        |
+| `IDLE_TIMEOUT`                         | 1008  | Nothing: the session ended after two idle minutes; connect again on the next turn               |
+| `NO_SPEECH`                            | —     | Show "didn't catch that"                                                                        |
+| `INSUFFICIENT_CREDITS`                 | —     | Show "out of credits"; the session stays open                                                   |
+| `UPSTREAM_UNAVAILABLE`                 | —     | Show an error; the next turn may work                                                           |
+| `CONTEXT_TOO_LARGE`                    | —     | Show "conversation too long"; start a new conversation                                          |
+| `INTERNAL_SERVER_ERROR`                | 1011  | Before the session starts: reconnect with backoff. Later, show an error; the next turn may work |
 
 `retryable` says whether the same request can succeed later. Reconnect after other closes with backoff.
 
