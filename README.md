@@ -56,8 +56,6 @@ Bản gốc của contract nằm trong repo server (private). `protocol/` là b�
 python3 protocol/sync.py ../assistant-platform
 ```
 
-Workflow `contract` kiểm tra bản sao còn khớp mỗi ngày; nó cần deploy key nên bỏ qua pull request từ fork.
-
 ## Giấy phép
 
 [MIT](LICENSE)
